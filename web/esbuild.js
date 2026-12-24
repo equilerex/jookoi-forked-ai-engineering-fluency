@@ -131,6 +131,8 @@ function copyStaticAssets(distDir, webviewDir) {
     }
   }
 
+  fs.cpSync(path.join(__dirname, 'src', 'attention', 'client'), path.join(distDir, 'attention'), { recursive: true });
+
   ensureWebviewBundles(extWebviewDir);
   for (const bundle of WEBVIEW_BUNDLES) {
     const srcBundle = path.join(extWebviewDir, bundle);

@@ -12,6 +12,7 @@
     "dev": "node esbuild.js --watch",
     "start": "node dist/server.js",
     "test": "node test.js",
+    "test:attention": "node test-attention.js",
     "check-types": "tsc --noEmit"
   },
   "devDependencies": {

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Live session</title>
+    <style>/* theme variables */</style>
+    <link rel="stylesheet" href="/attention/pages.css">
+</head>
+<body data-vscode-theme-kind="vscode-dark">
+<header class="live-header">
+    <div class="row">
+        <span id="state" class="chip" hidden></span>
+        <h1 id="title">Live session</h1>
+        <button id="details" type="button">Full details</button>
+        <button id="folder" type="button" hidden>Open folder</button>
+    </div>
+    <div class="row">
+        <span id="place" class="muted"></span>
+        <label><input id="show-thinking" type="checkbox" checked> Reasoning</label>
+        <label><input id="show-tools" type="checkbox" checked> Tool calls</label>
+    </div>
+    <p id="waiting" class="waiting" role="status" hidden></p>
+</header>
+<main>
+    <p id="notice" class="muted" hidden></p>
+    <button id="earlier" type="button" hidden>Show earlier steps</button>
+    <ol id="steps" class="steps"></ol>
+    <button id="follow" type="button" class="primary follow" hidden>Jump to latest</button>
+</main>
+<script src="/attention/shared.js"></script>
+<script src="/attention/live.js"></script>
+</body>
+</html>

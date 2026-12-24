@@ -49,6 +49,13 @@ A standalone local web application that surfaces the full AI Engineering Fluency
 - **Background Dataset Refreshing:** Periodic cache refresh without blocking active web requests.
 - **Telemetry Endpoints:** REST APIs for `/api/analyze-model-usage`, `/api/analyze-ttft`, `/api/recent-sessions`, `/api/sessions-list`, `/api/tool-call`, and `/api/refresh`.
 
+### 6. Attention Feed & Live Sessions
+- **Attention tab:** Copilot CLI and Antigravity CLI sessions of the last 12 hours and open Claude Code sessions, the ones waiting for an approval or an answer first.
+- **Chrome notifications:** Shown when a session needs you, also without an open tab as long as Chrome runs. Open `http://localhost:3333/attention` and choose **Turn on notifications** once.
+- **Live session view:** Follows reasoning, messages and tool calls as they happen. The session bar on the right switches between sessions.
+- **On demand:** Sessions are found automatically while the server runs. Nothing runs in the background after it stops.
+- **Local:** Without an open tab, an empty push goes through the browser's push service. It contains no session data. Settings and internals: [`src/attention/CONTEXT.md`](src/attention/CONTEXT.md).
+
 ## Getting Started
 
 ### Prerequisites
@@ -78,6 +85,8 @@ node dist/server.js --port 8080 --host 0.0.0.0
 ---
 
 ## Available Dashboards & Routes
+- `/attention` — Sessions waiting for you, notifications, and all recent sessions. Opens by default.
+- `/session?view=live&file=<path>` — Live session view with reasoning.
 - `/details` — General token usage, model distribution, and editor breakdown.
 - `/usage` — Usage analysis, curation matrix, prompt analysis, and recent sessions.
 - `/chart` — Token usage trends by day, week, and month.
@@ -95,4 +104,5 @@ Run type checking and the automated integration test suite:
 ```bash
 pnpm run check-types
 pnpm test
+pnpm run test:attention
 ```

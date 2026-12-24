@@ -1,0 +1,49 @@
+#attention-bar {
+    flex: 0 0 290px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-left: 1px solid var(--vscode-panel-border);
+    background: var(--vscode-sideBar-background);
+    color: var(--vscode-foreground);
+    font-size: 12px;
+    z-index: 2;
+}
+#attention-bar[hidden] { display: none; }
+#attention-bar.collapsed { flex-basis: 34px; }
+#attention-bar.collapsed > :not(header), #attention-bar.collapsed h2 { display: none; }
+#attention-bar.disconnected ul { opacity: 0.5; }
+#attention-bar header { display: flex; align-items: center; justify-content: space-between; padding: 8px 6px 8px 12px; }
+#attention-bar h2 { margin: 0; font-size: 12px; font-weight: 600; }
+.attention-bar-toggle { width: 24px; height: 24px; border: 0; border-radius: 4px; background: none; color: inherit; font-size: 16px; cursor: pointer; }
+.attention-bar-toggle:hover { background: var(--vscode-list-hoverBackground); }
+.attention-bar-notice { margin: 0; padding: 4px 12px 8px; color: var(--vscode-descriptionForeground); }
+.attention-bar-list { flex: 1; margin: 0; padding: 0 6px 12px; overflow-y: auto; list-style: none; }
+.attention-bar-list button {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    margin-bottom: 4px;
+    padding: 8px;
+    border: 0;
+    border-left: 3px solid var(--entry-color, var(--vscode-panel-border));
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.attention-bar-list button:hover { background: var(--vscode-list-hoverBackground); }
+.attention-bar-list button[aria-current="true"] { background: var(--vscode-list-inactiveSelectionBackground); }
+.attention-bar-list li[data-state="approval"] { --entry-color: var(--vscode-editorWarning-foreground); }
+.attention-bar-list li[data-state="question"] { --entry-color: var(--vscode-editorInfo-foreground); }
+.attention-bar-list li[data-state="review"] { --entry-color: var(--vscode-terminal-ansiGreen); }
+.attention-bar-list li[data-state="handled"] { opacity: 0.6; }
+.entry-top { display: flex; justify-content: space-between; gap: 8px; }
+.entry-state { color: var(--entry-color, var(--vscode-descriptionForeground)); font-weight: 600; }
+.entry-time, .entry-repo { color: var(--vscode-descriptionForeground); }
+.entry-title, .entry-repo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-title { font-weight: 600; }
+.entry-step { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+@media (max-width: 900px) { #attention-bar { flex-basis: 220px; } }

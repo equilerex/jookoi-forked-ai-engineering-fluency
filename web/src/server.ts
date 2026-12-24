@@ -18,6 +18,9 @@ import { renderFullHtml } from './htmlTemplates';
 import { getSessionBackingPath } from '../../cli/src/sessionProcessing';
 import { LocalPathError, LocalPathOpenMode, openLocalPath, parseOpenPathRequest } from './localPathOpener';
 import { parseResolvePathsRequest, resolveLocalPaths } from './localPathResolver';
+import { assertLocalJsonPost, isLocalRequest, readRequestBody } from './localRequest';
+import { AttentionService } from './attention/attentionService';
+import { createAttentionRoutes } from './attention/attentionRoutes';
 
 export {
     initStats,
@@ -100,44 +103,6 @@ async function handleResolvePathsRequest(req: http.IncomingMessage, res: http.Se
     }
 }
 
-async function readRequestBody(req: http.IncomingMessage, maxBytes = Infinity): Promise<string> {
-    return new Promise((resolve, reject) => {
-        let body = '';
-        let receivedBytes = 0;
-        req.on('data', (chunk: Buffer) => {
-            receivedBytes += chunk.length;
-            if (receivedBytes > maxBytes) {
-                reject(new LocalPathError(413, 'Request body too large'));
-                req.destroy();
-                return;
-            }
-            body += chunk;
-        });
-        req.on('end', () => resolve(body));
-        req.on('error', reject);
-    });
-}
-
-/** Refuses anything but a same-machine, same-origin JSON POST, so other pages cannot trigger an open. */
-function assertLocalJsonPost(req: http.IncomingMessage): void {
-    const remoteAddress = req.socket.remoteAddress ?? '';
-    const isLoopback = remoteAddress === '127.0.0.1' || remoteAddress === '::1' || remoteAddress === '::ffff:127.0.0.1';
-    if (!isLoopback) { throw new LocalPathError(403, 'Only requests from this machine are accepted'); }
-
-    const contentType = req.headers['content-type'] ?? '';
-    if (!contentType.toLowerCase().startsWith('application/json')) {
-        throw new LocalPathError(415, 'Content-Type must be application/json');
-    }
-
-    const fetchSite = req.headers['sec-fetch-site'];
-    if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
-        throw new LocalPathError(403, 'Cross-site request refused');
-    }
-    if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) {
-        throw new LocalPathError(403, 'Cross-origin request refused');
-    }
-}
-
 async function handleOpenPathRequest(req: http.IncomingMessage, res: http.ServerResponse, pathname: string): Promise<void> {
     try {
         assertLocalJsonPost(req);
@@ -157,7 +122,8 @@ async function handleOpenPathRequest(req: http.IncomingMessage, res: http.Server
     }
 }
 
-export function createServer(): http.Server {
+export function createServer(attention = new AttentionService()): http.Server {
+    const handleAttentionRequest = createAttentionRoutes(attention);
     return http.createServer(async (req, res) => {
         const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
         const pathname = url.pathname;
@@ -167,6 +133,8 @@ export function createServer(): http.Server {
             await serveStatic(pathname, res);
             return;
         }
+
+        if (await handleAttentionRequest(req, res, url)) { return; }
 
         // API routes
         if (pathname === '/api/refresh' && req.method === 'POST') {
@@ -272,8 +240,35 @@ export function createServer(): http.Server {
                 if (queryView) {
                     route = queryView.startsWith('/') ? queryView : `/${queryView}`;
                 } else {
-                    route = '/details';
+                    // Live session data stays on this machine, so other devices start on the statistics.
+                    route = isLocalRequest(req) ? '/attention' : '/details';
                 }
+            }
+
+            // The attention module serves the embedded pages itself, so these render only the shell around them.
+            if (route === '/attention') {
+                sendHtml(res, renderFullHtml({
+                    title: 'Attention',
+                    activeTab: 'attention',
+                    scriptFile: '',
+                    initialPayloadKey: '__INITIAL_ATTENTION__',
+                    initialPayloadData: {},
+                }));
+                return;
+            }
+            if (route === '/session' && url.searchParams.get('view') === 'live') {
+                const sessionFile = url.searchParams.get('file') ?? '';
+                sendHtml(res, renderFullHtml({
+                    title: 'Live session',
+                    activeTab: 'session',
+                    scriptFile: '',
+                    initialPayloadKey: '__INITIAL_ATTENTION__',
+                    initialPayloadData: {},
+                    sessionTitle: 'Live session',
+                    sessionUrl: `/session?view=live&file=${encodeURIComponent(sessionFile)}`,
+                    sessionFile,
+                }));
+                return;
             }
 
             if (route === '/details') {
@@ -535,8 +530,10 @@ if (require.main === module) {
     }, 180_000);
     refreshTimer.unref();
 
-    const server = createServer();
+    const attention = new AttentionService();
+    const server = createServer(attention);
     server.listen(port, host, () => {
+        attention.start();
         console.log(`\n======================================================`);
         console.log(`  AI Engineering Fluency — Web Dashboard`);
         console.log(`  Running at: http://${host === '127.0.0.1' ? 'localhost' : host}:${port}`);

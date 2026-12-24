@@ -1,0 +1,164 @@
+export const VSCODE_DARK_VARS = `
+:root {
+    --vscode-editor-background: #1e1e1e;
+    --vscode-sideBar-background: #252526;
+    --vscode-editorWidget-background: #252526;
+    --vscode-editor-foreground: #cccccc;
+    --vscode-descriptionForeground: #858585;
+    --vscode-disabledForeground: #858585;
+    --vscode-panel-border: #80808059;
+    --vscode-widget-border: #303031;
+    --vscode-button-background: #0e639c;
+    --vscode-button-foreground: #ffffff;
+    --vscode-button-hoverBackground: #1177bb;
+    --vscode-button-secondaryBackground: #3a3d41;
+    --vscode-button-secondaryForeground: #ffffff;
+    --vscode-button-secondaryHoverBackground: #45494e;
+    --vscode-input-background: #3c3c3c;
+    --vscode-input-foreground: #cccccc;
+    --vscode-input-border: transparent;
+    --vscode-list-hoverBackground: #2a2d2e;
+    --vscode-list-activeSelectionBackground: #04395e;
+    --vscode-list-activeSelectionForeground: #ffffff;
+    --vscode-list-inactiveSelectionBackground: #37373d;
+    --vscode-badge-background: #4d4d4d;
+    --vscode-badge-foreground: #ffffff;
+    --vscode-focusBorder: #007fd4;
+    --vscode-textLink-foreground: #3794ff;
+    --vscode-textLink-activeForeground: #3794ff;
+    --vscode-errorForeground: #f48771;
+    --vscode-editorWarning-foreground: #cca700;
+    --vscode-terminal-ansiGreen: #23d18b;
+    --vscode-contrastBorder: #6fc3df;
+    --vscode-foreground: #cccccc;
+    --vscode-button-border: transparent;
+    --vscode-dropdown-background: #313131;
+    --vscode-dropdown-foreground: #cccccc;
+    --vscode-dropdown-border: #3c3c3c;
+    --vscode-textBlockQuote-background: #2b2b2b;
+    --vscode-editorInfo-foreground: #3794ff;
+    --vscode-inputValidation-infoBackground: #063b49;
+    --vscode-inputValidation-infoBorder: #1a85ff;
+    --vscode-inputValidation-warningBackground: #352a05;
+    --vscode-inputValidation-warningBorder: #b89500;
+    --vscode-inputValidation-errorBackground: #5a1d1d;
+    --vscode-inputValidation-errorBorder: #be1100;
+    --vscode-charts-blue: #4daafc;
+    --vscode-charts-green: #89d185;
+    --vscode-charts-orange: #d18616;
+    --vscode-charts-purple: #b180d7;
+    --vscode-charts-red: #f14c4c;
+    --vscode-charts-yellow: #cca700;
+    --vscode-terminal-ansiCyan: #11a8cd;
+}
+`;
+
+export const VSCODE_LIGHT_VARS = `
+[data-theme="light"],
+:root[data-theme="light"],
+body[data-theme="light"],
+body[data-vscode-theme-kind="vscode-light"],
+.vscode-light {
+    --vscode-editor-background: #ffffff;
+    --vscode-sideBar-background: #f3f3f3;
+    --vscode-editorWidget-background: #f3f3f3;
+    --vscode-editor-foreground: #000000;
+    --vscode-descriptionForeground: #717171;
+    --vscode-disabledForeground: #717171;
+    --vscode-panel-border: #e7e7e7;
+    --vscode-widget-border: #c8c8c8;
+    --vscode-button-background: #007acc;
+    --vscode-button-foreground: #ffffff;
+    --vscode-button-hoverBackground: #0062a3;
+    --vscode-button-secondaryBackground: #5f6a79;
+    --vscode-button-secondaryForeground: #ffffff;
+    --vscode-button-secondaryHoverBackground: #4c5561;
+    --vscode-input-background: #ffffff;
+    --vscode-input-foreground: #616161;
+    --vscode-input-border: #cecece;
+    --vscode-list-hoverBackground: #e8e8e8;
+    --vscode-list-activeSelectionBackground: #0060c0;
+    --vscode-list-activeSelectionForeground: #ffffff;
+    --vscode-list-inactiveSelectionBackground: #e4e6f1;
+    --vscode-badge-background: #c4c4c4;
+    --vscode-badge-foreground: #333333;
+    --vscode-focusBorder: #0090f1;
+    --vscode-textLink-foreground: #006ab1;
+    --vscode-textLink-activeForeground: #006ab1;
+    --vscode-errorForeground: #a1260d;
+    --vscode-editorWarning-foreground: #b89500;
+    --vscode-terminal-ansiGreen: #00bc00;
+    --vscode-contrastBorder: #6fc3df;
+    --vscode-foreground: #3b3b3b;
+    --vscode-dropdown-background: #ffffff;
+    --vscode-dropdown-foreground: #3b3b3b;
+    --vscode-dropdown-border: #cecece;
+    --vscode-textBlockQuote-background: #f8f8f8;
+    --vscode-editorInfo-foreground: #1a85ff;
+    --vscode-inputValidation-infoBackground: #d6ecf2;
+    --vscode-inputValidation-infoBorder: #007acc;
+    --vscode-inputValidation-warningBackground: #f6f5d2;
+    --vscode-inputValidation-warningBorder: #b89500;
+    --vscode-inputValidation-errorBackground: #f2dede;
+    --vscode-inputValidation-errorBorder: #be1100;
+    --vscode-charts-blue: #1a85ff;
+    --vscode-charts-green: #388a34;
+    --vscode-charts-purple: #652d90;
+    --vscode-charts-red: #e51400;
+    --vscode-charts-yellow: #bf8803;
+    --vscode-terminal-ansiCyan: #0598bc;
+}
+
+@media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+        --vscode-editor-background: #ffffff;
+        --vscode-sideBar-background: #f3f3f3;
+        --vscode-editorWidget-background: #f3f3f3;
+        --vscode-editor-foreground: #000000;
+        --vscode-descriptionForeground: #717171;
+        --vscode-disabledForeground: #717171;
+        --vscode-panel-border: #e7e7e7;
+        --vscode-widget-border: #c8c8c8;
+        --vscode-button-background: #007acc;
+        --vscode-button-foreground: #ffffff;
+        --vscode-button-hoverBackground: #0062a3;
+        --vscode-button-secondaryBackground: #5f6a79;
+        --vscode-button-secondaryForeground: #ffffff;
+        --vscode-button-secondaryHoverBackground: #4c5561;
+        --vscode-input-background: #ffffff;
+        --vscode-input-foreground: #616161;
+        --vscode-input-border: #cecece;
+        --vscode-list-hoverBackground: #e8e8e8;
+        --vscode-list-activeSelectionBackground: #0060c0;
+        --vscode-list-activeSelectionForeground: #ffffff;
+        --vscode-list-inactiveSelectionBackground: #e4e6f1;
+        --vscode-badge-background: #c4c4c4;
+        --vscode-badge-foreground: #333333;
+        --vscode-focusBorder: #0090f1;
+        --vscode-textLink-foreground: #006ab1;
+        --vscode-textLink-activeForeground: #006ab1;
+        --vscode-errorForeground: #a1260d;
+        --vscode-editorWarning-foreground: #b89500;
+        --vscode-terminal-ansiGreen: #00bc00;
+        --vscode-contrastBorder: #6fc3df;
+        --vscode-foreground: #3b3b3b;
+        --vscode-dropdown-background: #ffffff;
+        --vscode-dropdown-foreground: #3b3b3b;
+        --vscode-dropdown-border: #cecece;
+        --vscode-textBlockQuote-background: #f8f8f8;
+        --vscode-editorInfo-foreground: #1a85ff;
+        --vscode-inputValidation-infoBackground: #d6ecf2;
+        --vscode-inputValidation-infoBorder: #007acc;
+        --vscode-inputValidation-warningBackground: #f6f5d2;
+        --vscode-inputValidation-warningBorder: #b89500;
+        --vscode-inputValidation-errorBackground: #f2dede;
+        --vscode-inputValidation-errorBorder: #be1100;
+        --vscode-charts-blue: #1a85ff;
+        --vscode-charts-green: #388a34;
+        --vscode-charts-purple: #652d90;
+        --vscode-charts-red: #e51400;
+        --vscode-charts-yellow: #bf8803;
+        --vscode-terminal-ansiCyan: #0598bc;
+    }
+}
+`;

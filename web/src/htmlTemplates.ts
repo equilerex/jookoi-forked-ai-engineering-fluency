@@ -1,3 +1,4 @@
+import { VSCODE_DARK_VARS, VSCODE_LIGHT_VARS } from './themeVars';
 import tokenEstimatorsData from '../../src/tokenEstimators.json';
 import modelPricingData from '../../src/modelPricing.json';
 import toolNamesData from '../../src/toolNames.json';
@@ -6,171 +7,6 @@ import { getWebviewLocalization, getSystemLocale } from './statsService';
 import { LOGVIEWER_ENHANCER_STYLES, LOGVIEWER_ENHANCER_SCRIPT } from './logviewerEnhancer';
 import { PATH_LINK_MODE_STORAGE_KEY, PATH_LINK_STYLES, PATH_LINKIFIER_SCRIPT } from './pathLinks';
 import { RECENT_SESSIONS_STYLES, RECENT_SESSIONS_SCRIPT } from './recentSessionsTable';
-
-const VSCODE_DARK_VARS = `
-:root {
-    --vscode-editor-background: #1e1e1e;
-    --vscode-sideBar-background: #252526;
-    --vscode-editorWidget-background: #252526;
-    --vscode-editor-foreground: #cccccc;
-    --vscode-descriptionForeground: #858585;
-    --vscode-disabledForeground: #858585;
-    --vscode-panel-border: #80808059;
-    --vscode-widget-border: #303031;
-    --vscode-button-background: #0e639c;
-    --vscode-button-foreground: #ffffff;
-    --vscode-button-hoverBackground: #1177bb;
-    --vscode-button-secondaryBackground: #3a3d41;
-    --vscode-button-secondaryForeground: #ffffff;
-    --vscode-button-secondaryHoverBackground: #45494e;
-    --vscode-input-background: #3c3c3c;
-    --vscode-input-foreground: #cccccc;
-    --vscode-input-border: transparent;
-    --vscode-list-hoverBackground: #2a2d2e;
-    --vscode-list-activeSelectionBackground: #04395e;
-    --vscode-list-activeSelectionForeground: #ffffff;
-    --vscode-list-inactiveSelectionBackground: #37373d;
-    --vscode-badge-background: #4d4d4d;
-    --vscode-badge-foreground: #ffffff;
-    --vscode-focusBorder: #007fd4;
-    --vscode-textLink-foreground: #3794ff;
-    --vscode-textLink-activeForeground: #3794ff;
-    --vscode-errorForeground: #f48771;
-    --vscode-editorWarning-foreground: #cca700;
-    --vscode-terminal-ansiGreen: #23d18b;
-    --vscode-contrastBorder: #6fc3df;
-    --vscode-foreground: #cccccc;
-    --vscode-button-border: transparent;
-    --vscode-dropdown-background: #313131;
-    --vscode-dropdown-foreground: #cccccc;
-    --vscode-dropdown-border: #3c3c3c;
-    --vscode-textBlockQuote-background: #2b2b2b;
-    --vscode-editorInfo-foreground: #3794ff;
-    --vscode-inputValidation-infoBackground: #063b49;
-    --vscode-inputValidation-infoBorder: #1a85ff;
-    --vscode-inputValidation-warningBackground: #352a05;
-    --vscode-inputValidation-warningBorder: #b89500;
-    --vscode-inputValidation-errorBackground: #5a1d1d;
-    --vscode-inputValidation-errorBorder: #be1100;
-    --vscode-charts-blue: #4daafc;
-    --vscode-charts-green: #89d185;
-    --vscode-charts-orange: #d18616;
-    --vscode-charts-purple: #b180d7;
-    --vscode-charts-red: #f14c4c;
-    --vscode-charts-yellow: #cca700;
-    --vscode-terminal-ansiCyan: #11a8cd;
-}
-`;
-
-const VSCODE_LIGHT_VARS = `
-[data-theme="light"],
-:root[data-theme="light"],
-body[data-theme="light"],
-body[data-vscode-theme-kind="vscode-light"],
-.vscode-light {
-    --vscode-editor-background: #ffffff;
-    --vscode-sideBar-background: #f3f3f3;
-    --vscode-editorWidget-background: #f3f3f3;
-    --vscode-editor-foreground: #000000;
-    --vscode-descriptionForeground: #717171;
-    --vscode-disabledForeground: #717171;
-    --vscode-panel-border: #e7e7e7;
-    --vscode-widget-border: #c8c8c8;
-    --vscode-button-background: #007acc;
-    --vscode-button-foreground: #ffffff;
-    --vscode-button-hoverBackground: #0062a3;
-    --vscode-button-secondaryBackground: #5f6a79;
-    --vscode-button-secondaryForeground: #ffffff;
-    --vscode-button-secondaryHoverBackground: #4c5561;
-    --vscode-input-background: #ffffff;
-    --vscode-input-foreground: #616161;
-    --vscode-input-border: #cecece;
-    --vscode-list-hoverBackground: #e8e8e8;
-    --vscode-list-activeSelectionBackground: #0060c0;
-    --vscode-list-activeSelectionForeground: #ffffff;
-    --vscode-list-inactiveSelectionBackground: #e4e6f1;
-    --vscode-badge-background: #c4c4c4;
-    --vscode-badge-foreground: #333333;
-    --vscode-focusBorder: #0090f1;
-    --vscode-textLink-foreground: #006ab1;
-    --vscode-textLink-activeForeground: #006ab1;
-    --vscode-errorForeground: #a1260d;
-    --vscode-editorWarning-foreground: #b89500;
-    --vscode-terminal-ansiGreen: #00bc00;
-    --vscode-contrastBorder: #6fc3df;
-    --vscode-foreground: #3b3b3b;
-    --vscode-dropdown-background: #ffffff;
-    --vscode-dropdown-foreground: #3b3b3b;
-    --vscode-dropdown-border: #cecece;
-    --vscode-textBlockQuote-background: #f8f8f8;
-    --vscode-editorInfo-foreground: #1a85ff;
-    --vscode-inputValidation-infoBackground: #d6ecf2;
-    --vscode-inputValidation-infoBorder: #007acc;
-    --vscode-inputValidation-warningBackground: #f6f5d2;
-    --vscode-inputValidation-warningBorder: #b89500;
-    --vscode-inputValidation-errorBackground: #f2dede;
-    --vscode-inputValidation-errorBorder: #be1100;
-    --vscode-charts-blue: #1a85ff;
-    --vscode-charts-green: #388a34;
-    --vscode-charts-purple: #652d90;
-    --vscode-charts-red: #e51400;
-    --vscode-charts-yellow: #bf8803;
-    --vscode-terminal-ansiCyan: #0598bc;
-}
-
-@media (prefers-color-scheme: light) {
-    :root:not([data-theme="dark"]) {
-        --vscode-editor-background: #ffffff;
-        --vscode-sideBar-background: #f3f3f3;
-        --vscode-editorWidget-background: #f3f3f3;
-        --vscode-editor-foreground: #000000;
-        --vscode-descriptionForeground: #717171;
-        --vscode-disabledForeground: #717171;
-        --vscode-panel-border: #e7e7e7;
-        --vscode-widget-border: #c8c8c8;
-        --vscode-button-background: #007acc;
-        --vscode-button-foreground: #ffffff;
-        --vscode-button-hoverBackground: #0062a3;
-        --vscode-button-secondaryBackground: #5f6a79;
-        --vscode-button-secondaryForeground: #ffffff;
-        --vscode-button-secondaryHoverBackground: #4c5561;
-        --vscode-input-background: #ffffff;
-        --vscode-input-foreground: #616161;
-        --vscode-input-border: #cecece;
-        --vscode-list-hoverBackground: #e8e8e8;
-        --vscode-list-activeSelectionBackground: #0060c0;
-        --vscode-list-activeSelectionForeground: #ffffff;
-        --vscode-list-inactiveSelectionBackground: #e4e6f1;
-        --vscode-badge-background: #c4c4c4;
-        --vscode-badge-foreground: #333333;
-        --vscode-focusBorder: #0090f1;
-        --vscode-textLink-foreground: #006ab1;
-        --vscode-textLink-activeForeground: #006ab1;
-        --vscode-errorForeground: #a1260d;
-        --vscode-editorWarning-foreground: #b89500;
-        --vscode-terminal-ansiGreen: #00bc00;
-        --vscode-contrastBorder: #6fc3df;
-        --vscode-foreground: #3b3b3b;
-        --vscode-dropdown-background: #ffffff;
-        --vscode-dropdown-foreground: #3b3b3b;
-        --vscode-dropdown-border: #cecece;
-        --vscode-textBlockQuote-background: #f8f8f8;
-        --vscode-editorInfo-foreground: #1a85ff;
-        --vscode-inputValidation-infoBackground: #d6ecf2;
-        --vscode-inputValidation-infoBorder: #007acc;
-        --vscode-inputValidation-warningBackground: #f6f5d2;
-        --vscode-inputValidation-warningBorder: #b89500;
-        --vscode-inputValidation-errorBackground: #f2dede;
-        --vscode-inputValidation-errorBorder: #be1100;
-        --vscode-charts-blue: #1a85ff;
-        --vscode-charts-green: #388a34;
-        --vscode-charts-purple: #652d90;
-        --vscode-charts-red: #e51400;
-        --vscode-charts-yellow: #bf8803;
-        --vscode-terminal-ansiCyan: #0598bc;
-    }
-}
-`;
 
 // App Shell Global Styles (Header, Nav, Viewport, Transitions)
 const NAV_AND_GLOBAL_STYLES = `
@@ -1024,6 +860,7 @@ const JSON_CONFIG_SCRIPT = [
 
 function buildNavHeader(activeTab: string, sessionTitle?: string, sessionUrl?: string, initialGroup?: string): string {
     const tabs = [
+        { id: 'attention', href: '/attention', label: 'Attention' },
         { id: 'details', href: '/details', label: 'Details' },
         { id: 'usage', href: '/usage', label: 'Usage Analysis' },
         { id: 'chart', href: '/chart', label: 'Token Chart' },
@@ -1090,7 +927,7 @@ function buildNavHeader(activeTab: string, sessionTitle?: string, sessionUrl?: s
 
     return `
     <header id="app-header">
-        <a href="/details" class="brand-title" data-tab="details">
+        <a href="/attention" class="brand-title" data-tab="attention">
             <span>AI Fluency</span>
             <span class="brand-badge">Web</span>
         </a>
@@ -1459,6 +1296,7 @@ const SHELL_SCRIPT = `
     }
 
     function getTabIdFromPath(path) {
+        if (path.startsWith('/attention')) return 'attention';
         if (path.startsWith('/recent-sessions')) return 'recent-sessions';
         if (path.startsWith('/usage')) return 'usage';
         if (path.startsWith('/chart')) return 'chart';
@@ -1629,7 +1467,7 @@ const SHELL_SCRIPT = `
 
     document.querySelector('.brand-title')?.addEventListener('click', (e) => {
         e.preventDefault();
-        switchToTab('/details');
+        switchToTab('/attention');
     });
 
     // Handle browser back/forward buttons
@@ -1677,10 +1515,10 @@ const SHELL_SCRIPT = `
         switchToTab(target, true);
     } else if (currentPath === '/') {
         const lastRoute = localStorage.getItem('fluency-last-route');
-        if (lastRoute && lastRoute !== '/' && lastRoute !== '/details') {
+        if (lastRoute && lastRoute !== '/' && !lastRoute.startsWith('/attention')) {
             switchToTab(lastRoute, true);
         } else {
-            localStorage.setItem('fluency-last-route', '/details');
+            localStorage.setItem('fluency-last-route', '/attention');
         }
     } else {
         localStorage.setItem('fluency-last-route', currentPath + window.location.search);
@@ -2136,6 +1974,7 @@ export function renderFullHtml(options: {
         ${VSCODE_LIGHT_VARS}
         ${NAV_AND_GLOBAL_STYLES}
     </style>
+    <link rel="stylesheet" href="/attention/shell.css" />
 </head>
 <body data-vscode-theme-kind="vscode-dark">
     ${buildNavHeader(options.activeTab, options.sessionTitle, options.sessionUrl, options.initialGroup)}
@@ -2153,12 +1992,15 @@ export function renderFullHtml(options: {
                 <div class="resize-handle-bar"></div>
             </div>
         </div>
+        <aside id="attention-bar" aria-label="Sessions" hidden></aside>
     </main>
     ${MODAL_HTML}
     <script>
         ${SHELL_SCRIPT}
         window.${options.initialPayloadKey} = ${payloadJson};
     </script>
+    <script src="/attention/shared.js"></script>
+    <script src="/attention/shell.js"></script>
 </body>
 </html>`;
 }
