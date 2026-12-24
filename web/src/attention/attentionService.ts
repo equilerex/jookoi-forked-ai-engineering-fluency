@@ -1,7 +1,7 @@
 import { AntigravityAttentionAdapter } from './antigravityAdapter';
 import { ClaudeAttentionAdapter } from './claudeAdapter';
 import { ClaudeHookSettings } from './claudeHookSettings';
-import { Answer, ClaudeReplies, ReplyOptions } from './claudeReplies';
+import { Answer, ClaudeReplies, PROMPT_VISIBLE_MS, ReplyOptions } from './claudeReplies';
 import { CopilotAttentionAdapter } from './copilotAdapter';
 import { FeedCard, FeedStore, Mark } from './feedStore';
 import { LocalState } from './localState';
@@ -63,6 +63,7 @@ export class AttentionService {
     private readonly hookSettings: ClaudeHookSettings;
     private readonly origin: string;
     private canReplyToClaude = false;
+    private lastCheck: Promise<void> = Promise.resolve();
     private createdPush?: WebPush;
     private listeners = new Set<Listener>();
     private timer?: NodeJS.Timeout;
@@ -113,7 +114,13 @@ export class AttentionService {
         clearTimeout(this.timer);
     }
 
-    async check(now: number): Promise<void> {
+    /** One at a time, because the adapters remember how far they have read. */
+    check(now: number): Promise<void> {
+        this.lastCheck = this.lastCheck.catch(() => undefined).then(() => this.runCheck(now));
+        return this.lastCheck;
+    }
+
+    private async runCheck(now: number): Promise<void> {
         this.trackGap(now);
         const sessions = (await Promise.all(this.slots.map(slot => this.readSlot(slot, now)))).flat();
         this.store.update(sessions);
@@ -158,7 +165,8 @@ export class AttentionService {
 
     state(now = Date.now()): FeedState {
         return {
-            cards: this.store.cards(now).map(card => card.tool === 'claude' ? { ...card, reply: this.replies.optionsFor(card, this.canReplyToClaude) } : card),
+            cards: this.store.cards(now).map(({ openCalls, ...card }) =>
+                card.tool === 'claude' ? { ...card, reply: this.replies.optionsFor(card, this.canReplyToClaude) } : card),
             canFocusWindows,
             canReplyToClaude: this.canReplyToClaude,
             tools: this.slots.map(slot => slot.status),
@@ -245,6 +253,10 @@ export class AttentionService {
 
     async askFromClaude(payload: Record<string, unknown>, onClose: (cancel: () => void) => void): Promise<object | undefined> {
         const answer = this.replies.ask(payload, Date.now(), onClose);
+        // Finds out soon whether the session can prompt at all, so an unattended run is not held up.
+        setTimeout(() => {
+            this.check(Date.now()).catch(error => console.error('[attention] check failed:', error));
+        }, PROMPT_VISIBLE_MS + 100).unref();
         this.publishState(Date.now());
         return answer;
     }
@@ -262,6 +274,12 @@ export class AttentionService {
         this.replies.send(card.sessionId, text);
         this.publishState(Date.now());
         return true;
+    }
+
+    discardMessage(key: string): void {
+        const card = this.store.cards(Date.now()).find(candidate => candidate.key === key);
+        if (card) { this.replies.discardMessage(card.sessionId); }
+        this.publishState(Date.now());
     }
 
     async focus(key: string): Promise<boolean> {

@@ -22,6 +22,8 @@ export interface SessionSnapshot {
     pid?: number;
     /** The status the tool itself reports, for tools that can be answered from here. */
     liveStatus?: 'busy' | 'waiting' | 'idle';
+    /** Fingerprints of tool calls without a result yet, see `callFingerprint`. */
+    openCalls?: string[];
     /** What the session did last, for the overview. */
     latestStep?: { kind: StepKind; text: string; at: number };
     /** Grows whenever the transcript does, so an open live view knows to fetch more. */

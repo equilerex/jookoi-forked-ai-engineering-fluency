@@ -46,7 +46,10 @@ Only Claude Code so far. Both use its [documented hooks](https://code.claude.com
 | `PermissionRequest` (HTTP) | Questions, plans and permission prompts. In an app such as Claude Desktop the prompt stays usable there, and the first answer counts |
 | `Stop` (command, `asyncRewake`) | One waiting process per finished session. A message ends it with exit code 2, which starts a new turn |
 
-- **Claude Code does not say when a prompt was answered in the session.** `claudeReplies.ts` sees it from the status file and lets go of the call.
+- **Claude Code does not say when a prompt was answered in the session.** `claudeReplies.ts` sees it from the transcript or the status file and lets go of the call.
+- **Unattended runs call the hook too.** `claude -p` never shows `waiting` in its status file, so its calls are let go after about a second.
+- **An interrupted turn never asks for its message.** The page then shows it as not sent, and it is not sent later.
+- **A form that just moved ignores clicks for 0.6 s**, so a request that slides under the pointer is not approved by accident.
 - **A message arrives as hook output, not as typed text.** `MESSAGE_INTRO` says who wrote it, because Claude ignores instructions that seem to come from a tool.
 - **Without the server nothing changes.** The hooks fail quietly and Claude Code asks in the session as usual.
 - **Answers need a click on the page** (`Sec-Fetch-Site`). That stops other sites, but not a program running as the same user, which could edit the settings anyway.

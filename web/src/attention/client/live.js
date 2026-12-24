@@ -78,10 +78,12 @@
 
     let loading;
     let isStale = false;
+    let wantsAll = false;
     /** One request at a time. Updates that arrive meanwhile lead to one more. */
     function load(all = false) {
         if (loading) {
             isStale = true;
+            wantsAll ||= all;
             return loading;
         }
         loading = (async () => {
@@ -95,8 +97,10 @@
         })().catch(error => showNotice(error.message)).finally(() => {
             loading = undefined;
             if (isStale) {
+                const wantedAll = wantsAll;
                 isStale = false;
-                void load();
+                wantsAll = false;
+                void load(wantedAll);
             }
         });
         return loading;
@@ -148,7 +152,7 @@
         setText(byId('place'), session ? [session.toolName, repoName(session.folder)].filter(Boolean).join(' · ') : 'This session is no longer open.');
         byId('folder').hidden = !session?.folder;
         byId('focus').hidden = !session?.pid || !canFocusWindows;
-        byId('waiting').hidden = !isBlocked || Boolean(session.reply?.request);
+        byId('waiting').hidden = !isBlocked || Boolean(session.reply?.requests.length);
         window.attentionReply.update(byId('reply'), session, { isOpen: true });
         if (isFollowing) { scrollToLatest(); }
         setText(byId('waiting'), isBlocked ? session.summary : '');

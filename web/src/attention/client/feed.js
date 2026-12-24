@@ -42,7 +42,7 @@
         setText(find('.place'), [card.toolName, repoName(card.folder), card.folder].filter(Boolean).join(' · '));
         setText(find('.summary'), card.summary);
         // The answer form below shows the same in full.
-        find('.summary').hidden = !card.summary || Boolean(card.reply?.request);
+        find('.summary').hidden = !card.summary || Boolean(card.reply?.requests.length);
         window.attentionReply.update(find('.reply'), card, { isOpen: needsPerson(card) });
         const latest = stepText(card.latestStep);
         setText(find('.latest'), `Latest: ${latest}`);

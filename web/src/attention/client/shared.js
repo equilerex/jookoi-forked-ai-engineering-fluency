@@ -57,17 +57,19 @@ window.attention = (() => {
         window.addEventListener('pageshow', event => { if (event.persisted) { location.reload(); } });
     }
 
-    /** Reuses the element of each item, so focus and scroll position survive updates. */
+    /** Reuses the element of each item. The one that has the focus is never moved, because moving it would drop the focus. */
     function renderList(container, items, create, update) {
         const existing = new Map([...container.children].map(node => [node.dataset.key, node]));
+        const keys = new Set(items.map(item => item.key));
+        existing.forEach((node, key) => { if (!keys.has(key)) { node.remove(); } });
         items.forEach((item, position) => {
             const node = existing.get(item.key) ?? create(item);
             node.dataset.key = item.key;
-            existing.delete(item.key);
             update(node, item);
-            if (container.children[position] !== node) { container.insertBefore(node, container.children[position] ?? null); }
+            if (node.contains(document.activeElement)) {
+                while (container.children[position] !== node) { container.append(container.children[position]); }
+            } else if (container.children[position] !== node) { container.insertBefore(node, container.children[position] ?? null); }
         });
-        existing.forEach(node => node.remove());
     }
 
     return { STATE_LABELS, element, setText, ago, repoName, liveUrl, stepText, post, connect, renderList };

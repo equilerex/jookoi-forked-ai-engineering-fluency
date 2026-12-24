@@ -4,9 +4,12 @@ import * as fs from 'fs';
 import * as http from 'http';
 import { AddressInfo } from 'net';
 import * as path from 'path';
+import { PassThrough } from 'stream';
 import test from 'node:test';
 import { ClaudeHookSettings } from '../claudeHookSettings';
 import { ClaudeReplies, MESSAGE_INTRO } from '../claudeReplies';
+import { readRequestBody } from '../../localRequest';
+import { callFingerprint } from '../text';
 import { claudeUserText } from '../timeline';
 import { SessionSnapshot } from '../types';
 import { makeFolder } from './fixtures';
@@ -20,7 +23,7 @@ const ignoreClose = (): void => undefined;
 
 function ask(replies: ClaudeReplies, payload: object, now = T0) {
     const output = replies.ask({ session_id: 's', ...payload }, now, ignoreClose);
-    return { output, request: replies.optionsFor(session('waiting'), true)!.request! };
+    return { output, request: replies.optionsFor(session('waiting'), true)!.requests.at(-1)! };
 }
 
 test('Answers a question with an option or own words, and keeps the original questions', async () => {
@@ -59,14 +62,90 @@ test('Offers "always allow" only when there is a rule to save', () => {
 test('Lets go of a request that was answered in the session, or never shown there', async () => {
     const replies = new ClaudeReplies();
     const answered = ask(replies, { tool_name: 'Bash', tool_input: {} });
-    replies.update([session('busy')], T0 + 1000);
+    replies.update([session('busy')], T0 + 500);
     replies.update([session('waiting')], T0 + 3000);
-    assert.ok(replies.optionsFor(session('waiting'), true)?.request);
+    assert.ok(replies.optionsFor(session('waiting'), true)?.requests.length);
     replies.update([session('busy')], T0 + 5000);
+    assert.ok(replies.optionsFor(session('busy'), true)?.requests.length, 'one look between two prompts is not enough');
+    replies.update([session('busy')], T0 + 10_000);
     assert.equal(await answered.output, undefined);
     const unseen = ask(replies, { tool_name: 'Bash', tool_input: {} });
-    replies.update([session('busy')], T0 + 11_000);
+    replies.update([session('busy')], T0 + 1000);
     assert.equal(await unseen.output, undefined);
+});
+
+test('Shows every open request, and answering one leaves the others alone', async () => {
+    const replies = new ClaudeReplies();
+    const first = ask(replies, { tool_name: 'Bash', tool_input: { command: 'npm test' } });
+    const second = ask(replies, { tool_name: 'Bash', tool_input: { command: 'rm -rf build' } });
+    const commands = () => replies.optionsFor(session('waiting'), true)?.requests.map(request => request.detail);
+    assert.deepEqual(commands(), ['npm test', 'rm -rf build']);
+    replies.update([session('waiting')], T0 + 1000);
+    replies.answer(first.request.id, { choice: 'allow' });
+    assert.ok(await first.output);
+    replies.update([session('busy')], T0 + 3000);
+    replies.update([session('waiting')], T0 + 5000);
+    replies.update([session('busy')], T0 + 9000);
+    assert.deepEqual(commands(), ['rm -rf build']);
+    replies.answer(second.request.id, { choice: 'deny' });
+    assert.ok(await second.output);
+});
+
+test('Lets go of a request as soon as its call has a result, while another prompt is open', async () => {
+    const replies = new ClaudeReplies();
+    const input = { command: 'npm test' };
+    const { output } = ask(replies, { tool_name: 'Bash', tool_input: input });
+    ask(replies, { tool_name: 'Bash', tool_input: { command: 'ls' } });
+    replies.update([{ ...session('waiting'), openCalls: [callFingerprint('Bash', input)] }], T0 + 1000);
+    replies.update([{ ...session('waiting'), openCalls: [] }], T0 + 3000);
+    assert.equal(await output, undefined);
+    assert.deepEqual(replies.optionsFor(session('waiting'), true)?.requests.map(request => request.detail), ['ls']);
+});
+
+test('Hides nothing of a tool that is not a shell', () => {
+    const { request } = ask(new ClaudeReplies(), { tool_name: 'mcp__cms__post', tool_input: { command: 'create', description: 'Text to publish' } });
+    assert.equal(request.detail, 'command: create\ndescription: Text to publish');
+});
+
+test('An opened menu does not end the wait for a message', async () => {
+    const replies = new ClaudeReplies();
+    const menu = { ...session('waiting'), state: 'maybe-waiting' as const };
+    assert.equal(replies.optionsFor(menu, true), undefined);
+    const message = replies.waitForMessage('s', ignoreClose);
+    replies.update([session('idle')], T0);
+    replies.update([menu], T0 + 2000);
+    replies.update([session('idle')], T0 + 4000);
+    assert.equal(replies.optionsFor(session('idle'), true)?.message, 'now');
+    replies.send('s', 'Hi');
+    assert.match(String(await message), /Hi$/);
+});
+
+test('A message for an interrupted turn stays visible and is not sent later', async () => {
+    const replies = new ClaudeReplies();
+    replies.send('s', 'Also the docs');
+    replies.update([session('idle')], T0);
+    assert.equal(replies.optionsFor(session('idle'), true)?.queuedMessage, 'Also the docs');
+    replies.update([session('idle')], T0 + 7000);
+    const { queuedMessage, undeliveredMessage } = replies.optionsFor(session('idle'), true)!;
+    assert.deepEqual([queuedMessage, undeliveredMessage], [undefined, 'Also the docs']);
+    let received: string | undefined;
+    void replies.waitForMessage('s', ignoreClose).then(message => { received = message; });
+    await new Promise(setImmediate);
+    assert.equal(received, undefined);
+    replies.discardMessage('s');
+    assert.equal(replies.optionsFor(session('idle'), true)?.undeliveredMessage, undefined);
+    replies.send('gone', 'x');
+    replies.update([], T0);
+    replies.update([], T0 + 61_000);
+    assert.equal(replies.optionsFor({ ...session('idle'), sessionId: 'gone' }, true), undefined);
+});
+
+test('Text in a request survives being cut anywhere on the way', async () => {
+    const req = new PassThrough();
+    const body = readRequestBody(req as unknown as http.IncomingMessage);
+    for (const byte of Buffer.from('Plan: ööd 🚀')) { req.write(Buffer.from([byte])); }
+    req.end();
+    assert.equal(await body, 'Plan: ööd 🚀');
 });
 
 test('A message wakes a finished session, or waits for the end of the turn', async () => {

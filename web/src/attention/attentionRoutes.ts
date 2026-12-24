@@ -108,6 +108,10 @@ const STEERING_ACTIONS: Record<string, Action | undefined> = {
         if (!service.sendMessage(String(key), text)) { throw new LocalPathError(409, 'This session cannot take a message right now'); }
         return { ok: true };
     },
+    '/api/attention/message/discard': (service, { key }) => {
+        service.discardMessage(String(key));
+        return { ok: true };
+    },
     '/api/attention/focus': async (service, { key }) => {
         let wasFound: boolean;
         try {

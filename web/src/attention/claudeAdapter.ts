@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { JsonlTail } from './jsonlTail';
 import { isProcessAlive } from './processes';
-import { endsWithQuestion, questionFrom, shorten, shortenFromEnd } from './text';
+import { callFingerprint, endsWithQuestion, questionFrom, shorten, shortenFromEnd } from './text';
 import { applyClaudeEntry, claudeUserText, describeToolCall, TimelineBuilder } from './timeline';
 import { AdapterResult, AttentionAdapter, SessionSnapshot } from './types';
 
@@ -31,7 +31,7 @@ class ClaudeTranscript {
     readonly timeline = new TimelineBuilder(OVERVIEW_STEPS);
     title = '';
     private firstRequest = '';
-    private calls = new Map<string, { name: string; input: unknown }>();
+    private calls = new Map<string, { name: string; input: unknown; fingerprint?: string }>();
     private lastText = '';
     private lastTextAt = 0;
 
@@ -68,6 +68,10 @@ class ClaudeTranscript {
 
     get displayTitle(): string { return shorten(this.title || this.firstRequest, 80); }
 
+    openCalls(): string[] {
+        return [...this.calls.values()].map(call => call.fingerprint ??= callFingerprint(call.name, call.input));
+    }
+
     describePendingCall(): string {
         const call = [...this.calls.values()].at(-1);
         if (!call) { return ''; }
@@ -100,6 +104,19 @@ function stateOf(session: Fields, transcript: ClaudeTranscript | undefined): Ste
         summary: transcript?.describePendingCall() || label || 'Waiting for your answer',
         waitingSince,
     };
+}
+
+/** One session can be open in two terminals. The process that needs the person most speaks for it. */
+function mergeSameSession(sessions: SessionSnapshot[]): SessionSnapshot[] {
+    const urgency = ({ liveStatus }: SessionSnapshot): number => liveStatus === 'waiting' ? 2 : liveStatus === 'busy' ? 1 : 0;
+    const merged = new Map<string, SessionSnapshot>();
+    for (const session of sessions) {
+        const other = merged.get(session.sessionId);
+        const isMoreUrgent = !other || urgency(session) - urgency(other) > 0
+            || (urgency(session) === urgency(other) && session.waitingSince > other.waitingSince);
+        if (isMoreUrgent) { merged.set(session.sessionId, session); }
+    }
+    return [...merged.values()];
 }
 
 export class ClaudeAttentionAdapter implements AttentionAdapter {
@@ -145,7 +162,7 @@ export class ClaudeAttentionAdapter implements AttentionAdapter {
         for (const id of this.transcripts.keys()) {
             if (!open.has(id)) { this.transcripts.delete(id); }
         }
-        return { ...failure, sessions };
+        return { ...failure, sessions: mergeSameSession(sessions) };
     }
 
     private async readSession(session: Fields): Promise<SessionSnapshot> {
@@ -164,6 +181,7 @@ export class ClaudeAttentionAdapter implements AttentionAdapter {
             resumeCommand: `claude --resume ${id}`,
             pid: Number(session.pid) || undefined,
             liveStatus: session.status,
+            openCalls: transcript?.openCalls(),
             latestStep: transcript?.timeline.latest(),
             progress: transcript?.tail.bytesRead,
         };

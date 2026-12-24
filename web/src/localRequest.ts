@@ -3,7 +3,7 @@ import { LocalPathError } from './localPathOpener';
 
 export async function readRequestBody(req: http.IncomingMessage, maxBytes = Infinity): Promise<string> {
     return new Promise((resolve, reject) => {
-        let body = '';
+        const chunks: Buffer[] = [];
         let receivedBytes = 0;
         req.on('data', (chunk: Buffer) => {
             receivedBytes += chunk.length;
@@ -12,9 +12,9 @@ export async function readRequestBody(req: http.IncomingMessage, maxBytes = Infi
                 req.destroy();
                 return;
             }
-            body += chunk;
+            chunks.push(chunk);
         });
-        req.on('end', () => resolve(body));
+        req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
         req.on('error', reject);
     });
 }

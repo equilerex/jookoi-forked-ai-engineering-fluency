@@ -4,11 +4,16 @@ import { execFile } from 'child_process';
 export const canFocusWindows = process.platform === 'win32';
 
 // Walks up from the agent's process to the first one with a window: the terminal, editor or desktop app.
+// Windows reuses process ids, so a "parent" that is younger than its child is a stranger. The desktop's own
+// process, explorer.exe, starts most programs and holds none of them.
 // Windows keeps a background program from raising a window, but restoring a minimised one does raise it.
 const SCRIPT = `
 $ErrorActionPreference = 'Stop'
 $id = [int]$env:ATTENTION_PID
+$born = $null
 for ($step = 0; $step -lt 12 -and $id; $step++) {
+    $info = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -Property Name, ParentProcessId, CreationDate
+    if (-not $info -or $info.Name -eq 'explorer.exe' -or ($born -and $info.CreationDate -gt $born)) { exit 2 }
     $process = Get-Process -Id $id -ErrorAction SilentlyContinue
     if ($process -and $process.MainWindowHandle -ne 0) {
         Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -20,7 +25,8 @@ for ($step = 0; $step -lt 12 -and $id; $step++) {
         if ($wasMaximized) { $pattern.SetWindowVisualState('Maximized') } else { $pattern.SetWindowVisualState('Normal') }
         exit 0
     }
-    $id = (Get-CimInstance Win32_Process -Filter "ProcessId=$id" -Property ParentProcessId).ParentProcessId
+    $born = $info.CreationDate
+    $id = $info.ParentProcessId
 }
 exit 2`;
 
@@ -29,6 +35,6 @@ export function focusWindowOf(pid: number): Promise<void> {
     return new Promise((resolve, reject) => {
         execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SCRIPT], {
             env: { ...process.env, ATTENTION_PID: String(pid) }, windowsHide: true, timeout: 10_000,
-        }, error => error ? reject(new Error(error.code === 2 ? 'This session has no window' : 'Windows did not allow the window to come to the front')) : resolve());
+        }, error => error ? reject(new Error(error.code === 2 ? 'The window of this session could not be found' : 'Windows did not allow the window to come to the front')) : resolve());
     });
 }

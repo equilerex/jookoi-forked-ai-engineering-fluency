@@ -8,6 +8,7 @@ import { ClaudeAttentionAdapter } from '../claudeAdapter';
 import { CopilotAttentionAdapter } from '../copilotAdapter';
 import { LiveTimelines } from '../liveTimelines';
 import { createAntigravityReader, TimelineBuilder } from '../timeline';
+import { callFingerprint } from '../text';
 import { copilotLines, CopilotEvent, makeFolder, responseStep, waitingStep, writeAntigravity, writeClaudeSession, writeCopilotSession } from './fixtures';
 
 const ID_A = '11111111-1111-4111-8111-111111111111';
@@ -254,4 +255,15 @@ test('Live view: Claude Code steps leave out generated entries and count unreada
     const answer = await new LiveTimelines({ copilot: '/none', antigravity: '/none', claude: path.join(home, 'projects') }).steps(file, { timelineId: 0, revision: 0 }, false);
     assert.deepEqual(answer?.steps.map(({ kind, text, output }) => [kind, text, output]), [['user', 'Go', undefined], ['thinking', 'Look first.', undefined], ['tool', 'ls', 'denied'], ['user', 'Also the docs', undefined]]);
     assert.equal(answer?.encryptedReasoning, 1);
+});
+
+test('Claude: a session open in two terminals is one card, spoken for by the one that waits', async () => {
+    const home = makeFolder();
+    const input = { command: 'npm test' };
+    const call = { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Bash', input }] } };
+    writeClaudeSession(home, ID_A, { status: 'waiting', waitingFor: 'permission prompt' }, [call]);
+    writeClaudeSession(home, ID_A, { status: 'idle', statusUpdatedAt: Date.now() }, [call], process.ppid);
+    const { sessions } = await new ClaudeAttentionAdapter(home).read();
+    assert.deepEqual(sessions.map(({ liveStatus, pid, openCalls }) => ({ liveStatus, pid, openCalls })),
+        [{ liveStatus: 'waiting', pid: process.pid, openCalls: [callFingerprint('Bash', input)] }]);
 });

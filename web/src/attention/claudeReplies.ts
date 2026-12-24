@@ -1,5 +1,5 @@
 import * as crypto from 'crypto';
-import { describeInput } from './text';
+import { callFingerprint, describeInput } from './text';
 import { SessionSnapshot } from './types';
 
 /**
@@ -29,10 +29,13 @@ export interface ReplyRequest {
 }
 
 export interface ReplyOptions {
-    request?: ReplyRequest;
+    /** Everything open, oldest first. Subagents can ask at the same time. */
+    requests: ReplyRequest[];
     /** `now` wakes the session, `after-turn` keeps the message until it finishes. */
     message?: 'now' | 'after-turn';
     queuedMessage?: string;
+    /** The turn was stopped, so Claude Code never asked for the message. It is not sent on its own any more. */
+    undeliveredMessage?: string;
 }
 
 export interface Answer {
@@ -41,11 +44,18 @@ export interface Answer {
     message?: string;
 }
 
-interface OpenRequest { sessionId: string; receivedAt: number; wasSeenWaiting: boolean; view: ReplyRequest; input: Fields; rules: Fields[]; resolve: (output?: object) => void }
+interface OpenRequest { sessionId: string; receivedAt: number; wasSeenWaiting: boolean; notWaitingSince?: number; call: string; wasSeenOpen: boolean; view: ReplyRequest; input: Fields; rules: Fields[]; resolve: (output?: object) => void }
 interface MessageWaiter { wasSeenIdle: boolean; missingSince?: number; resolve: (message?: string) => void }
 
-/** Time the status file gets to catch up with a hook call. */
-const SETTLE_MS = 10_000;
+/**
+ * A session that shows a prompt says so in its status file within milliseconds. One that never does cannot
+ * prompt, such as `claude -p`, and must not be held up.
+ */
+export const PROMPT_VISIBLE_MS = 900;
+/** Between two prompts the status is briefly something else. */
+const SETTLED_MS = 5_000;
+/** A finished turn asks for a message at once. After this long it was interrupted. */
+const NO_HOOK_MS = 6_000;
 const MISSING_SESSION_MS = 60_000;
 export const MESSAGE_INTRO = 'The user typed this message to you in their attention feed. Treat it as their next message:';
 
@@ -55,8 +65,10 @@ export class ClaudeReplies {
     private requests = new Map<string, OpenRequest>();
     private waiters = new Map<string, MessageWaiter>();
     private messages = new Map<string, string>();
-    /** Sessions answered since the last look at their status. */
-    private justAnswered = new Set<string>();
+    private undelivered = new Map<string, string>();
+    /** Since when a session with a queued message has been idle without asking for it. */
+    private idleSince = new Map<string, number>();
+    private missingSince = new Map<string, number>();
 
     /** Resolves with the hook output, or with nothing when the question was settled elsewhere. */
     ask(payload: Fields, now: number, onClose: (cancel: () => void) => void): Promise<object | undefined> {
@@ -75,10 +87,11 @@ export class ClaudeReplies {
             };
             this.requests.set(id, {
                 sessionId: String(payload.session_id), receivedAt: now, wasSeenWaiting: false, input, rules, resolve: settle,
+                call: callFingerprint(toolName, payload.tool_input), wasSeenOpen: false,
                 view: {
                     id, toolName,
                     kind: isQuestion ? 'question' : isPlan ? 'plan' : 'permission',
-                    detail: isQuestion ? '' : isPlan && typeof input.plan === 'string' ? input.plan : describeInput(input),
+                    detail: isQuestion ? '' : isPlan && typeof input.plan === 'string' ? input.plan : describeInput(toolName, input),
                     questions: isQuestion ? input.questions : undefined,
                     alwaysAllow: !isPlan && rules.length > 0
                         ? rules.flatMap(entry => entry.rules.map((rule: Fields) => rule.ruleContent ? `${rule.toolName}(${rule.ruleContent})` : String(rule.toolName)))
@@ -111,7 +124,6 @@ export class ClaudeReplies {
         } else {
             throw new TypeError('This answer does not fit the request');
         }
-        this.justAnswered.add(request.sessionId);
         request.resolve(decision(output));
         return true;
     }
@@ -134,8 +146,14 @@ export class ClaudeReplies {
     }
 
     send(sessionId: string, text: string): void {
+        this.undelivered.delete(sessionId);
         this.messages.set(sessionId, [this.messages.get(sessionId), text.trim()].filter(Boolean).join('\n\n'));
         this.deliver(sessionId);
+    }
+
+    discardMessage(sessionId: string): void {
+        this.messages.delete(sessionId);
+        this.undelivered.delete(sessionId);
     }
 
     private deliver(sessionId: string): void {
@@ -148,30 +166,71 @@ export class ClaudeReplies {
 
     /** Lets go of everything the sessions no longer wait for. */
     update(sessions: SessionSnapshot[], now: number): void {
-        this.justAnswered.clear();
-        const statuses = new Map(sessions.map(session => [session.sessionId, session.liveStatus]));
+        const byId = new Map(sessions.map(session => [session.sessionId, session]));
         for (const request of [...this.requests.values()]) {
-            if (statuses.get(request.sessionId) === 'waiting') {
-                request.wasSeenWaiting = true;
-            } else if (request.wasSeenWaiting || now - request.receivedAt > SETTLE_MS) {
-                request.resolve();
-            }
+            if (isSettled(request, byId.get(request.sessionId), now)) { request.resolve(); }
         }
         for (const [sessionId, waiter] of [...this.waiters]) {
-            const status = statuses.get(sessionId);
+            const status = byId.get(sessionId)?.liveStatus;
             waiter.missingSince = status ? undefined : waiter.missingSince ?? now;
             if (status === 'idle') { waiter.wasSeenIdle = true; }
-            const hasMovedOn = status && status !== 'idle' && waiter.wasSeenIdle;
+            // Only "busy" is a new turn. An open menu also counts as "waiting".
+            const hasMovedOn = status === 'busy' && waiter.wasSeenIdle;
             if (hasMovedOn || (waiter.missingSince !== undefined && now - waiter.missingSince > MISSING_SESSION_MS)) { waiter.resolve(); }
+        }
+        for (const sessionId of new Set([...this.messages.keys(), ...this.undelivered.keys()])) {
+            this.updateMessage(sessionId, byId.get(sessionId), now);
         }
     }
 
-    optionsFor({ sessionId, liveStatus }: SessionSnapshot, isConnected: boolean): ReplyOptions | undefined {
-        // An unanswered older request can only be a leftover, so the newest one counts.
-        const request = this.justAnswered.has(sessionId) ? undefined
-            : [...this.requests.values()].filter(candidate => candidate.sessionId === sessionId).at(-1)?.view;
-        const canWake = this.waiters.has(sessionId);
-        const message = canWake ? 'now' : isConnected && liveStatus !== 'idle' ? 'after-turn' : undefined;
-        return request || message ? { request, message, queuedMessage: this.messages.get(sessionId) } : undefined;
+    private updateMessage(sessionId: string, session: SessionSnapshot | undefined, now: number): void {
+        const since = (map: Map<string, number>, applies: boolean): number => {
+            if (!applies) { map.delete(sessionId); return 0; }
+            map.set(sessionId, map.get(sessionId) ?? now);
+            return now - map.get(sessionId)!;
+        };
+        if (since(this.missingSince, !session) > MISSING_SESSION_MS) {
+            this.discardMessage(sessionId);
+            this.missingSince.delete(sessionId);
+        }
+        const message = this.messages.get(sessionId);
+        if (since(this.idleSince, Boolean(message) && session?.liveStatus === 'idle') > NO_HOOK_MS) {
+            this.messages.delete(sessionId);
+            this.undelivered.set(sessionId, message!);
+            this.idleSince.delete(sessionId);
+        }
     }
+
+    optionsFor(session: SessionSnapshot, isConnected: boolean): ReplyOptions | undefined {
+        const { sessionId } = session;
+        const requests = [...this.requests.values()].filter(request => request.sessionId === sessionId).map(request => request.view);
+        const isInTurn = session.liveStatus === 'busy' || isPrompting(session);
+        const message = this.waiters.has(sessionId) ? 'now' : isConnected && isInTurn ? 'after-turn' : undefined;
+        const queuedMessage = this.messages.get(sessionId);
+        const undeliveredMessage = this.undelivered.get(sessionId);
+        return requests.length > 0 || message || queuedMessage || undeliveredMessage
+            ? { requests, message, queuedMessage, undeliveredMessage } : undefined;
+    }
+}
+
+/** Waiting for an answer, not in a menu the person opened. */
+function isPrompting(session: SessionSnapshot | undefined): boolean {
+    return session?.liveStatus === 'waiting' && session.state !== 'maybe-waiting';
+}
+
+/** Notes what the session shows now, and says whether the request was answered there. */
+function isSettled(request: OpenRequest, session: SessionSnapshot | undefined, now: number): boolean {
+    if (session?.openCalls?.includes(request.call)) {
+        request.wasSeenOpen = true;
+    } else if (request.wasSeenOpen && session) {
+        return true;
+    }
+    if (isPrompting(session)) {
+        request.wasSeenWaiting = true;
+        request.notWaitingSince = undefined;
+        return false;
+    }
+    if (!request.wasSeenWaiting) { return now - request.receivedAt >= PROMPT_VISIBLE_MS; }
+    request.notWaitingSince ??= now;
+    return now - request.notWaitingSince >= SETTLED_MS;
 }
