@@ -65,6 +65,10 @@ Only Claude Code so far. Both use its [documented hooks](https://code.claude.com
 
 `push: false` keeps everything on this machine and needs an open tab. `preview: false` leaves session text out of notifications.
 
+## Setup
+
+`node web/setup.js` installs, builds, starts and updates. It finds the running server through `/api/attention/server` and does not stop one that still has a message to send. On Windows it starts the server through WMI, because a program started by a terminal or an agent ends with it.
+
 ## Gotchas
 
 - **Notifications belong to `localhost`.** `/attention` redirects there from `127.0.0.1`, because the browser stores permission per address.

@@ -58,6 +58,21 @@ A standalone local web application that surfaces the full AI Engineering Fluency
 
 ## Getting Started
 
+### On a new computer
+Needs Node.js 22.14 or newer and this repository. From its folder:
+```bash
+node web/setup.js
+```
+It installs the packages, builds, starts the server in the background and opens the page. Then, once, on that page: **Turn on notifications**, and **Turn on answers** to answer Claude Code from there.
+
+| Later | Command |
+|---|---|
+| Update, after `git pull` | `node web/setup.js` |
+| Start or stop | `node web/setup.js --start`, `node web/setup.js --stop` |
+| Start with Windows | `node web/setup.js --autostart`, undo with `--no-autostart` |
+
+The steps below do the same by hand.
+
 ### Prerequisites
 - Node.js >= 22.14.0
 - pnpm >= 11

@@ -160,6 +160,10 @@ export function createAttentionRoutes(service: AttentionService, timelines = new
             res.end();
         } else if (pathname === '/api/attention/state') {
             sendJson(res, 200, service.state());
+        } else if (pathname === '/api/attention/server') {
+            // setup.js asks this, to wait for the start and to stop the right process.
+            await service.whenChecked();
+            sendJson(res, 200, { pid: process.pid });
         } else if (pathname === '/api/attention/events') {
             streamEvents(req, res, service);
         } else if (pathname === '/api/attention/push-key') {

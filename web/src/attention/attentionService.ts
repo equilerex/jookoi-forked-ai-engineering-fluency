@@ -111,6 +111,9 @@ export class AttentionService {
         void run();
     }
 
+    /** Before the first check, the state says nothing yet about tools and settings. */
+    whenChecked(): Promise<void> { return this.lastCheck.catch(() => undefined); }
+
     stop(): void {
         clearTimeout(this.timer);
     }

@@ -242,6 +242,7 @@ test('Routes refuse other sites and other host names', async () => {
     const json = { 'Content-Type': 'application/json' };
     try {
         assert.equal(await ask('/api/attention/state', 'GET', {}), 200);
+        assert.equal(await ask('/api/attention/server', 'GET', {}), 200);
         assert.equal(await ask('/api/attention/state', 'GET', { Host: 'attacker.example' }), 403);
         assert.equal(await ask('/api/attention/alerts/claim', 'POST', json, '{}'), 200);
         assert.equal(await ask('/api/attention/alerts/claim', 'POST', { ...json, Origin: 'https://attacker.example' }, '{}'), 403);
