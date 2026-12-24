@@ -132,12 +132,73 @@ test('A message for an interrupted turn stays visible and is not sent later', as
     void replies.waitForMessage('s', ignoreClose).then(message => { received = message; });
     await new Promise(setImmediate);
     assert.equal(received, undefined);
-    replies.discardMessage('s');
+    assert.ok(replies.discardMessage('s', 'undelivered'));
     assert.equal(replies.optionsFor(session('idle'), true)?.undeliveredMessage, undefined);
     replies.send('gone', 'x');
     replies.update([], T0);
     replies.update([], T0 + 61_000);
     assert.equal(replies.optionsFor({ ...session('idle'), sessionId: 'gone' }, true), undefined);
+});
+
+test('A subagent request is judged by the transcript of that subagent only', async () => {
+    const replies = new ClaudeReplies();
+    const input = { command: 'npm test' };
+    const call = callFingerprint('Bash', input);
+    const first = ask(replies, { tool_name: 'Bash', tool_input: input, agent_id: 'a1' });
+    ask(replies, { tool_name: 'Bash', tool_input: input, agent_id: 'a2' });
+    assert.deepEqual(replies.waitingAgents('s'), ['a1', 'a2']);
+    const look = (openCalls: string[], agentCalls: Record<string, string[]>, at: number) => replies.update([{ ...session('waiting'), openCalls, agentCalls }], T0 + at);
+    look([call], { a1: [call], a2: [call] }, 1000);
+    look([], { a1: [call], a2: [call] }, 3000);
+    assert.deepEqual(replies.waitingAgents('s'), ['a1', 'a2'], 'the same call of the main session says nothing');
+    look([], { a1: [], a2: [call] }, 5000);
+    assert.equal(await first.output, undefined);
+    assert.deepEqual(replies.waitingAgents('s'), ['a2']);
+    ask(replies, { tool_name: 'Bash', tool_input: input, agent_id: '../../x' });
+    assert.deepEqual(replies.waitingAgents('s'), ['a2'], 'an id that is not a plain name is not used as a file name');
+});
+
+test('Only a working session counts as unattended after a second', () => {
+    const isOpen = (looks: Array<[SessionSnapshot | undefined, number]>) => {
+        const replies = new ClaudeReplies();
+        ask(replies, { tool_name: 'Bash', tool_input: {} });
+        looks.forEach(([shown, at]) => replies.update(shown ? [shown] : [], T0 + at));
+        return Boolean(replies.optionsFor(session('waiting'), true)?.requests.length);
+    };
+    const menu = { ...session('waiting'), state: 'maybe-waiting' as const };
+    assert.equal(isOpen([[session('busy'), 1000]]), false);
+    assert.equal(isOpen([[menu, 1000], [menu, 60_000], [session('waiting'), 62_000]]), true);
+    assert.equal(isOpen([[undefined, 1000], [undefined, 5000], [session('waiting'), 7000]]), true);
+    assert.equal(isOpen([[undefined, 1000], [undefined, 12_000]]), false);
+});
+
+test('An earlier idle moment does not make a new message count as not sent', async () => {
+    const replies = new ClaudeReplies();
+    replies.send('s', 'One');
+    replies.update([session('idle')], T0);
+    assert.match(String(await replies.waitForMessage('s', ignoreClose)), /One$/);
+    replies.send('s', 'Two');
+    replies.update([session('idle')], T0 + 60_000);
+    assert.equal(replies.optionsFor(session('idle'), true)?.queuedMessage, 'Two');
+});
+
+test('A new message leaves the one that was not sent alone, until that is sent again', () => {
+    const replies = new ClaudeReplies();
+    replies.send('s', 'Old');
+    replies.update([session('idle')], T0);
+    replies.update([session('idle')], T0 + 7000);
+    replies.send('s', 'New');
+    const texts = () => {
+        const options = replies.optionsFor(session('busy'), true);
+        return [options?.queuedMessage, options?.undeliveredMessage];
+    };
+    assert.deepEqual(texts(), ['New', 'Old']);
+    assert.ok(replies.discardMessage('s', 'queued'));
+    assert.equal(replies.discardMessage('s', 'queued'), false, 'nothing left to cancel');
+    assert.deepEqual(texts(), [undefined, 'Old']);
+    assert.ok(replies.resend('s'));
+    assert.equal(replies.resend('s'), false);
+    assert.deepEqual(texts(), ['Old', undefined]);
 });
 
 test('Text in a request survives being cut anywhere on the way', async () => {

@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { JsonlTail } from './jsonlTail';
 import { isProcessAlive } from './processes';
-import { callFingerprint, endsWithQuestion, questionFrom, shorten, shortenFromEnd } from './text';
+import { callFingerprint, lastMessage, questionFrom, shorten } from './text';
 import { applyClaudeEntry, claudeUserText, describeToolCall, TimelineBuilder } from './timeline';
 import { AdapterResult, AttentionAdapter, SessionSnapshot } from './types';
 
@@ -15,7 +15,7 @@ import { AdapterResult, AttentionAdapter, SessionSnapshot } from './types';
  */
 
 type Fields = Record<string, any>;
-type StepState = Pick<SessionSnapshot, 'state' | 'summary' | 'waitingSince'>;
+type StepState = Pick<SessionSnapshot, 'state' | 'summary' | 'message' | 'waitingSince'>;
 
 const OVERVIEW_STEPS = 60;
 const KNOWN_STATUSES = new Set(['busy', 'waiting', 'idle']);
@@ -25,13 +25,34 @@ const WAITING_LABELS: Record<string, string> = {
     'worker request': 'A background worker needs an answer',
 };
 
+/** Tool calls of one conversation that have no result yet. */
+class OpenCalls {
+    private calls = new Map<string, { name: string; input: unknown; fingerprint?: string }>();
+
+    apply(entry: Fields): void {
+        const blocks: Fields[] = Array.isArray(entry.message?.content) ? entry.message.content : [];
+        for (const block of blocks) {
+            if (entry.type === 'assistant' && block.type === 'tool_use') { this.calls.set(String(block.id), { name: String(block.name), input: block.input }); }
+            if (entry.type === 'user' && block.type === 'tool_result') { this.calls.delete(String(block.tool_use_id)); }
+        }
+    }
+
+    clear(): void { this.calls.clear(); }
+
+    get newest(): { name: string; input: unknown } | undefined { return [...this.calls.values()].at(-1); }
+
+    fingerprints(): string[] {
+        return [...this.calls.values()].map(call => call.fingerprint ??= callFingerprint(call.name, call.input));
+    }
+}
+
 /** What one transcript adds up to so far. */
 class ClaudeTranscript {
     readonly tail: JsonlTail;
     readonly timeline = new TimelineBuilder(OVERVIEW_STEPS);
     title = '';
     private firstRequest = '';
-    private calls = new Map<string, { name: string; input: unknown; fingerprint?: string }>();
+    readonly calls = new OpenCalls();
     private lastText = '';
     private lastTextAt = 0;
 
@@ -54,26 +75,21 @@ class ClaudeTranscript {
                 this.lastText = '';
                 this.calls.clear();
             }
-            blocks.filter(block => block.type === 'tool_result').forEach(block => this.calls.delete(String(block.tool_use_id)));
         } else if (entry.type === 'assistant') {
             for (const block of blocks) {
-                if (block.type === 'tool_use') { this.calls.set(String(block.id), { name: String(block.name), input: block.input }); }
                 if (block.type === 'text' && block.text?.trim()) {
                     this.lastText = block.text;
                     this.lastTextAt = Date.parse(entry.timestamp) || this.lastTextAt;
                 }
             }
         }
+        this.calls.apply(entry);
     }
 
     get displayTitle(): string { return shorten(this.title || this.firstRequest, 80); }
 
-    openCalls(): string[] {
-        return [...this.calls.values()].map(call => call.fingerprint ??= callFingerprint(call.name, call.input));
-    }
-
     describePendingCall(): string {
-        const call = [...this.calls.values()].at(-1);
+        const call = this.calls.newest;
         if (!call) { return ''; }
         return questionFrom(call.input) || [call.name, describeToolCall(call.input)].filter(Boolean).join(': ');
     }
@@ -81,11 +97,7 @@ class ClaudeTranscript {
     finishedState(startedAt: number, idleSince: number): StepState {
         // A resumed session still ends with its old message, which is no news.
         if (!this.lastText || this.lastTextAt < startedAt) { return { state: 'idle', summary: '', waitingSince: idleSince }; }
-        return {
-            state: endsWithQuestion(this.lastText) ? 'question' : 'review',
-            summary: shortenFromEnd(this.lastText),
-            waitingSince: this.lastTextAt,
-        };
+        return { ...lastMessage(this.lastText), waitingSince: this.lastTextAt };
     }
 }
 
@@ -123,8 +135,13 @@ export class ClaudeAttentionAdapter implements AttentionAdapter {
     readonly tool = 'claude';
     readonly toolName = 'Claude Code';
     private transcripts = new Map<string, ClaudeTranscript>();
+    private agents = new Map<string, { tail: JsonlTail; calls: OpenCalls }>();
 
-    constructor(private readonly home = process.env.CLAUDE_CONFIG_DIR?.trim() || path.join(os.homedir(), '.claude')) {}
+    /** `waitingAgents` names the subagents of a session that wait for an answer. Only their files are read. */
+    constructor(
+        private readonly home = process.env.CLAUDE_CONFIG_DIR?.trim() || path.join(os.homedir(), '.claude'),
+        private readonly waitingAgents: (sessionId: string) => string[] = () => [],
+    ) {}
 
     async read(): Promise<AdapterResult> {
         let names: string[];
@@ -162,6 +179,10 @@ export class ClaudeAttentionAdapter implements AttentionAdapter {
         for (const id of this.transcripts.keys()) {
             if (!open.has(id)) { this.transcripts.delete(id); }
         }
+        const waiting = new Set([...open].flatMap(id => this.waitingAgents(id).map(agent => `${id}/${agent}`)));
+        for (const key of this.agents.keys()) {
+            if (!waiting.has(key)) { this.agents.delete(key); }
+        }
         return { ...failure, sessions: mergeSameSession(sessions) };
     }
 
@@ -181,7 +202,8 @@ export class ClaudeAttentionAdapter implements AttentionAdapter {
             resumeCommand: `claude --resume ${id}`,
             pid: Number(session.pid) || undefined,
             liveStatus: session.status,
-            openCalls: transcript?.openCalls(),
+            openCalls: transcript?.calls.fingerprints(),
+            agentCalls: transcript && await this.readAgents(id, transcript.file),
             latestStep: transcript?.timeline.latest(),
             progress: transcript?.tail.bytesRead,
         };
@@ -200,6 +222,23 @@ export class ClaudeAttentionAdapter implements AttentionAdapter {
         }
         this.transcripts.set(id, transcript);
         return transcript;
+    }
+
+    /** A subagent has its own transcript, next to the one of its session. One that cannot be read is left out. */
+    private async readAgents(sessionId: string, sessionFile: string): Promise<Record<string, string[]>> {
+        const found: Record<string, string[]> = {};
+        for (const agent of this.waitingAgents(sessionId)) {
+            const key = `${sessionId}/${agent}`;
+            const read = async (known?: { tail: JsonlTail; calls: OpenCalls }): Promise<void> => {
+                const calls = known?.calls ?? new OpenCalls();
+                const tail = known?.tail ?? new JsonlTail(path.join(sessionFile.replace(/\.jsonl$/, ''), 'subagents', `agent-${agent}.jsonl`), entry => calls.apply(entry));
+                if (await tail.read() === 'replaced') { return read(); }
+                this.agents.set(key, { tail, calls });
+                found[agent] = calls.fingerprints();
+            };
+            await read(this.agents.get(key)).catch(() => undefined);
+        }
+        return found;
     }
 
     /** Usually named after the working folder. A session that moved keeps the folder it started in. */

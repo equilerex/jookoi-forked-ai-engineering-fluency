@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import type { DatabaseSync } from 'node:sqlite';
 import { JsonlTail } from './jsonlTail';
 import { ProtoMessage } from './protobuf';
-import { endsWithQuestion, questionFrom, shorten, shortenFromEnd } from './text';
+import { lastMessage, questionFrom, shorten } from './text';
 import { createAntigravityReader, describeToolCall, TimelineBuilder } from './timeline';
 import { AdapterResult, AttentionAdapter, MAX_SESSION_AGE_MS, SessionSnapshot } from './types';
 
@@ -143,7 +143,7 @@ function readStepState(database: DatabaseSync, runStatus: string, stillBusy: boo
     const response = latest.find(row => row.step_type === STEP_RESPONSE);
     const text = response ? parseStep(response).message(FIELD.response).text(FIELD.responseText) : '';
     if (!text) { return { state: 'idle', summary: '', waitingSince: changedAt }; }
-    return { state: endsWithQuestion(text) ? 'question' : 'review', summary: shortenFromEnd(text), waitingSince: changedAt };
+    return { ...lastMessage(text), waitingSince: changedAt };
 }
 
 function firstFolder(workspaceUris: unknown): string {

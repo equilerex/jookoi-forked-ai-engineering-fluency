@@ -27,7 +27,7 @@
         if (step.kind === 'tool') {
             body.append(element('details', {}, [element('summary'), element('pre', { className: 'input' }), element('pre', { className: 'output' })]));
         } else {
-            body.append(element('span', { className: 'label', textContent: KIND_LABELS[step.kind] }), element('span', { className: 'text' }));
+            body.append(element('span', { className: 'label', textContent: KIND_LABELS[step.kind] }), element('div', { className: 'text' }));
         }
         return element('li', { className: step.fromSubagent ? 'step subagent' : 'step', dataset: { kind: step.kind } }, [element('time'), body]);
     }
@@ -36,7 +36,9 @@
         node.dataset.status = step.status ?? '';
         setText(node.querySelector('time'), formatTime(step.at));
         if (step.kind !== 'tool') {
-            setText(node.querySelector('.text'), step.text);
+            // What the person typed is shown as they typed it.
+            if (step.kind === 'user' || step.kind === 'approval') { setText(node.querySelector('.text'), step.text); }
+            else { window.attentionMarkdown.show(node.querySelector('.text'), step.text); }
             return;
         }
         setText(node.querySelector('summary'), describeTool(step));

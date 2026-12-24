@@ -1,5 +1,5 @@
 import { MESSAGE_INTRO } from './claudeReplies';
-import { shorten } from './text';
+import { shorten, withoutMarkdown } from './text';
 import { StepKind } from './types';
 
 /** One entry in a session's history, in the order it happened. */
@@ -87,7 +87,7 @@ export class TimelineBuilder {
     latest(): { kind: StepKind; text: string; at: number } | undefined {
         const step = this.all().at(-1);
         if (!step) { return undefined; }
-        const text = step.kind === 'tool' ? [step.toolName, step.text].filter(Boolean).join(': ') : step.text;
+        const text = step.kind === 'tool' ? [step.toolName, step.text].filter(Boolean).join(': ') : withoutMarkdown(step.text.slice(0, 1000));
         return { kind: step.kind, text: shorten(text, 160), at: step.endedAt ?? step.at };
     }
 }

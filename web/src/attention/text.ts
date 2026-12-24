@@ -9,6 +9,28 @@ export function shorten(value: unknown, maxLength = MAX_SUMMARY_LENGTH): string 
     return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
 }
 
+/** Markdown without its marks, for one-line overviews and notifications. Slow on very long text, so pass only the part that is shown. */
+export function withoutMarkdown(value: string): string {
+    return value
+        .replace(/^ *(`{3,}|~{3,}).*$/gm, '')
+        .replace(/^ {0,3}(#{1,6}|>)\s+/gm, '')
+        .replace(/!?\[([^[\]]*)\]\([^)\s]*\)/g, '$1')
+        .replace(/(\*\*|~~)(?=\S)(.*?\S)\1/g, '$2')
+        .replace(/(^|[\s(])\*(?=\S)([^*\n]*[^\s*])\*(?=[\s).,:;!?]|$)/gm, '$1$2')
+        .replace(/(`+)([^`]+)\1/g, '$2');
+}
+
+const MAX_MESSAGE_LENGTH = 20_000;
+
+/** What a card shows of the message that ended a turn. */
+export function lastMessage(value: string): { state: 'question' | 'review'; summary: string; message: string } {
+    return {
+        state: endsWithQuestion(value) ? 'question' : 'review',
+        summary: shortenFromEnd(withoutMarkdown(value.slice(-4 * MAX_SUMMARY_LENGTH))),
+        message: value.length > MAX_MESSAGE_LENGTH ? `${value.slice(0, MAX_MESSAGE_LENGTH)}\n\n… cut` : value.trim(),
+    };
+}
+
 /** The end of a message, where an agent puts its question or conclusion. */
 export function shortenFromEnd(value: string, maxLength = MAX_SUMMARY_LENGTH): string {
     const text = value.replace(/\s+/g, ' ').trim();

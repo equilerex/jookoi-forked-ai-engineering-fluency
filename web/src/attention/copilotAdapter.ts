@@ -5,7 +5,7 @@ import { JsonlTail } from './jsonlTail';
 import { isProcessAlive } from './processes';
 import { applyCopilotEvent, TimelineBuilder } from './timeline';
 import { AdapterResult, AttentionAdapter, MAX_SESSION_AGE_MS, SessionSnapshot } from './types';
-import { endsWithQuestion, questionFrom, shorten, shortenFromEnd } from './text';
+import { lastMessage, questionFrom, shorten } from './text';
 
 /**
  * Reads `~/.copilot/session-state/<id>/events.jsonl`. Event names come from the schema bundled with
@@ -176,8 +176,7 @@ class CopilotSession {
         if (!this.lastText) { return { title, state: 'idle', summary: '', waitingSince: this.changedAt }; }
         return {
             title,
-            state: endsWithQuestion(this.lastText) ? 'question' : 'review',
-            summary: shortenFromEnd(this.lastText),
+            ...lastMessage(this.lastText),
             waitingSince: this.changedAt,
         };
     }

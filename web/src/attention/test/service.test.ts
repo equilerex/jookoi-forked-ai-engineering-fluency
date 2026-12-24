@@ -253,6 +253,9 @@ test('Routes refuse other sites and other host names', async () => {
         const click = { ...json, 'Sec-Fetch-Site': 'same-origin' };
         assert.equal(await ask('/api/attention/answer', 'POST', click, '{"id":"x","choice":"allow"}'), 409);
         assert.equal(await ask('/api/attention/message', 'POST', click, '{"key":"x","text":"hi"}'), 409);
+        assert.equal(await ask('/api/attention/message/resend', 'POST', click, '{"key":"x"}'), 409);
+        assert.equal(await ask('/api/attention/message/discard', 'POST', click, '{"key":"x","which":"queued"}'), 409);
+        assert.equal(await ask('/api/attention/message/discard', 'POST', click, '{"key":"x"}'), 400);
         assert.equal(await ask('/api/attention/focus', 'POST', click, '{"key":"x"}'), 404);
         assert.equal(await ask('/api/attention/steps?file=/etc/passwd', 'GET', {}), 404);
         assert.equal(await ask('/details', 'GET', {}), 404);

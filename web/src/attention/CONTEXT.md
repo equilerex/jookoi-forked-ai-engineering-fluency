@@ -24,6 +24,7 @@ Claude Code   --> hook call, stays open --> claudeReplies <-- click or message o
 | `hooks/claude-message-hook.js` | Started by Claude Code after each turn, waits for a message |
 | `windowFocus.ts` | Brings a session's window to the front, Windows only |
 | `attentionRoutes.ts` | HTTP routes and their guards |
+| `client/markdown.js` | Agent text to page elements, without ever parsing HTML |
 | `client/` | Browser files, copied as they are to `dist/attention/` |
 
 To add a tool, write an adapter that implements `AttentionAdapter` (`types.ts`) and add it in `attentionService.ts`. For the live view, also add its log format to `timeline.ts` and its path to `liveTimelines.ts`.
@@ -46,9 +47,9 @@ Only Claude Code so far. Both use its [documented hooks](https://code.claude.com
 | `PermissionRequest` (HTTP) | Questions, plans and permission prompts. In an app such as Claude Desktop the prompt stays usable there, and the first answer counts |
 | `Stop` (command, `asyncRewake`) | One waiting process per finished session. A message ends it with exit code 2, which starts a new turn |
 
-- **Claude Code does not say when a prompt was answered in the session.** `claudeReplies.ts` sees it from the transcript or the status file and lets go of the call.
-- **Unattended runs call the hook too.** `claude -p` never shows `waiting` in its status file, so its calls are let go after about a second.
-- **An interrupted turn never asks for its message.** The page then shows it as not sent, and it is not sent later.
+- **Claude Code does not say when a prompt was answered in the session.** `claudeReplies.ts` sees it from the transcript or the status file and lets go of the call. A subagent has its own transcript in `<session id>/subagents/`, and the hook call names it (`agent_id`).
+- **Unattended runs call the hook too.** `claude -p` never shows `waiting` in its status file, so its calls are let go after about a second. Only a `busy` session is treated like that.
+- **An interrupted turn never asks for its message.** The page then shows it as not sent, and it is not sent later unless the person asks for it.
 - **A form that just moved ignores clicks for 0.6 s**, so a request that slides under the pointer is not approved by accident.
 - **A message arrives as hook output, not as typed text.** `MESSAGE_INTRO` says who wrote it, because Claude ignores instructions that seem to come from a tool.
 - **Without the server nothing changes.** The hooks fail quietly and Claude Code asks in the session as usual.

@@ -21,6 +21,7 @@ const CLIENT_FILES: Record<string, string> = {
     '/attention/feed.js': 'feed.js',
     '/attention/live.js': 'live.js',
     '/attention/shared.js': 'shared.js',
+    '/attention/markdown.js': 'markdown.js',
     '/attention/reply.js': 'reply.js',
     '/attention/pages.css': 'pages.css',
 };
@@ -108,8 +109,13 @@ const STEERING_ACTIONS: Record<string, Action | undefined> = {
         if (!service.sendMessage(String(key), text)) { throw new LocalPathError(409, 'This session cannot take a message right now'); }
         return { ok: true };
     },
-    '/api/attention/message/discard': (service, { key }) => {
-        service.discardMessage(String(key));
+    '/api/attention/message/resend': (service, { key }) => {
+        if (!service.resendMessage(String(key))) { throw new LocalPathError(409, 'This session cannot take a message right now'); }
+        return { ok: true };
+    },
+    '/api/attention/message/discard': (service, { key, which }) => {
+        if (which !== 'queued' && which !== 'undelivered') { throw new LocalPathError(400, 'which must be "queued" or "undelivered"'); }
+        if (!service.discardMessage(String(key), which)) { throw new LocalPathError(409, 'Too late to cancel. The message is no longer waiting and was probably sent already.'); }
         return { ok: true };
     },
     '/api/attention/focus': async (service, { key }) => {

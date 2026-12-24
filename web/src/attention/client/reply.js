@@ -18,10 +18,11 @@ window.attentionReply = (() => {
         return field;
     }
 
-    /** Disables the form while sending. A failed send leaves it as it was, with the reason. */
+    /** Disables the form while sending. A failed send leaves it as it was, with the reason, and returns that. */
     async function send(container, path, body, draftKey) {
         const controls = [...container.querySelectorAll('button, textarea')];
         const status = container.querySelector('[role="status"]');
+        let problem;
         controls.forEach(control => { control.disabled = true; });
         try {
             await post(path, body);
@@ -29,9 +30,12 @@ window.attentionReply = (() => {
             container.querySelectorAll('textarea').forEach(field => { field.value = ''; });
             setText(status, 'Sent.');
         } catch (error) {
-            setText(status, error.message);
+            problem = error.message;
+            setText(status, problem);
         }
         controls.forEach(control => { control.disabled = false; });
+        keepPlace(container);
+        return problem;
     }
 
     const button = (label, onclick, className = '') => element('button', { type: 'button', className, onclick, textContent: label });
@@ -42,14 +46,21 @@ window.attentionReply = (() => {
     const JUST_MOVED_MS = 600;
     const places = new WeakMap();
     let isMeasuring = false;
-    let formInUse;
+
+    const topOf = form => form.getBoundingClientRect().top + (form.closest('.live-footer') ? 0 : window.scrollY);
 
     /** Notes where a form is, and says whether it got there only a moment ago. */
     function hasJustMoved(form) {
-        const top = form.getBoundingClientRect().top + (form.closest('.live-footer') ? 0 : window.scrollY);
+        const top = topOf(form);
         const place = places.get(form);
         if (!place || Math.abs(place.top - top) > 2) { places.set(form, { top, movedAt: performance.now() }); }
         return performance.now() - places.get(form).movedAt < JUST_MOVED_MS;
+    }
+
+    /** For a form that changed its own size because the person used it. That is no surprise to them. */
+    function keepPlace(form) {
+        const place = form && places.get(form);
+        if (place) { place.top = topOf(form); }
     }
 
     function noteMoves() {
@@ -61,18 +72,34 @@ window.attentionReply = (() => {
         });
     }
 
-    document.addEventListener('pointerdown', () => { formInUse = document.activeElement?.closest('.request'); }, true);
+    for (const type of ['input', 'click']) { document.addEventListener(type, event => keepPlace(event.target.closest?.('.request'))); }
 
     /** Another request can slide under the pointer. Such a click must not approve it. Keyboard clicks are aimed. */
     document.addEventListener('click', event => {
         const form = event.target.closest?.('button') && event.target.closest('.request');
-        if (!form || event.detail === 0 || form === formInUse || !hasJustMoved(form)) { return; }
+        if (!form || event.detail === 0 || !hasJustMoved(form)) { return; }
         event.stopPropagation();
         event.preventDefault();
         setText(form.querySelector('[role="status"]'), 'This just appeared here. Click again if you mean it.');
+        keepPlace(form);
     }, true);
 
     // ---------------------------------------------------------------- forms
+
+    /** Text that an agent wrote, with its Markdown. */
+    function richText(tag, className, text) {
+        const node = element(tag, { className });
+        window.attentionMarkdown.show(node, text);
+        return node;
+    }
+
+    /** Some apps let Claude attach a mock-up to an option. HTML gets a frame that can neither run scripts nor reach this page. */
+    function preview(label, content) {
+        if (!/^\s*<[a-z!]/i.test(content)) { return richText('div', 'preview', content); }
+        const frame = element('iframe', { className: 'preview', title: `Preview of ${label}`, srcdoc: content });
+        frame.setAttribute('sandbox', '');
+        return frame;
+    }
 
     function questionForm(container, { id, questions }) {
         const chosen = questions.map(() => new Set());
@@ -90,7 +117,7 @@ window.attentionReply = (() => {
         });
         const optionButtons = questions.map((question, index) => question.options.map(({ label, description }) => {
             const option = element('button', { type: 'button', className: 'choice', onclick: () => choose(index, label) }, [label]);
-            if (description) { option.append(element('small', { textContent: description })); }
+            if (description) { option.append(element('small', {}, window.attentionMarkdown.inline(description))); }
             option.dataset.label = label;
             option.setAttribute('aria-pressed', 'false');
             return option;
@@ -109,8 +136,10 @@ window.attentionReply = (() => {
 
         return [
             ...questions.map((question, index) => element('fieldset', {}, [
-                element('legend', { textContent: question.question }),
-                element('div', { className: 'choices' }, [...optionButtons[index], fields[index]]),
+                element('legend', {}, [...(question.header ? [element('span', { className: 'chip', textContent: question.header }), ' '] : []), ...window.attentionMarkdown.inline(question.question)]),
+                ...(question.multiSelect ? [element('p', { className: 'muted', textContent: 'Choose any number.' })] : []),
+                element('div', { className: 'choices' }, [...question.options.flatMap(({ label, preview: content }, position) =>
+                    [optionButtons[index][position], ...(content ? [preview(label, content)] : [])]), fields[index]]),
             ])),
             button(isOneClick ? 'Send my own answer' : 'Send answers', submit, isOneClick ? '' : 'primary'),
         ];
@@ -122,7 +151,7 @@ window.attentionReply = (() => {
         const reason = textField(isPlan ? 'What should change?' : 'What should it do instead?', id, () => answer('deny'));
         return [
             element('strong', { textContent: isPlan ? 'Approve this plan?' : `Allow ${toolName}?` }),
-            element('pre', { textContent: detail, tabIndex: 0 }),
+            isPlan ? Object.assign(richText('div', 'plan', detail), { tabIndex: 0 }) : element('pre', { textContent: detail, tabIndex: 0 }),
             element('div', { className: 'row' }, [
                 button(isPlan ? 'Approve plan' : 'Allow once', () => answer('allow'), 'primary'),
                 ...(alwaysAllow ? [button(`Always allow ${alwaysAllow.join(', ')}`, () => answer('always'))] : []),
@@ -150,13 +179,17 @@ window.attentionReply = (() => {
     }
 
     /** A message that has not reached the session, with a way to take it back. */
-    function messageNote(container, key, { message, queuedMessage, undeliveredMessage }) {
-        const text = undeliveredMessage ?? queuedMessage;
+    function messageNote(container, key, which, text, canResend) {
+        const discard = async () => {
+            const problem = await send(container, '/api/attention/message/discard', { key, which });
+            // By now the note itself is usually gone, and the person has to know that the message was not stopped.
+            if (problem) { window.alert(problem); }
+        };
         return [
-            element('p', { textContent: `${undeliveredMessage ? 'Not sent, because the turn was stopped' : 'Waiting to be sent'}: ${text}` }),
+            element('p', { textContent: `${which === 'undelivered' ? 'Not sent, because the turn was stopped' : 'Waiting to be sent'}: ${text}` }),
             element('div', { className: 'row' }, [
-                ...(undeliveredMessage && message ? [button('Send again', () => send(container, '/api/attention/message', { key, text }))] : []),
-                button(undeliveredMessage ? 'Discard' : 'Cancel message', () => send(container, '/api/attention/message/discard', { key })),
+                ...(canResend ? [button('Send again', () => send(container, '/api/attention/message/resend', { key }))] : []),
+                button(which === 'undelivered' ? 'Discard' : 'Cancel message', discard),
             ]),
             status(),
         ];
@@ -174,15 +207,17 @@ window.attentionReply = (() => {
         const reply = card?.reply;
         const { requests = [], message, queuedMessage, undeliveredMessage } = reply ?? {};
         if (container.children.length === 0) {
-            container.append(element('div', { className: 'requests' }), element('div', { className: 'message' }), element('div', { className: 'message-note muted' }));
+            container.append(element('div', { className: 'requests' }), element('div', { className: 'message' }),
+                element('div', { className: 'message-note muted' }), element('div', { className: 'message-note muted' }));
         }
-        const [requestsPart, messagePart, notePart] = container.children;
+        const [requestsPart, messagePart, undeliveredPart, queuedPart] = container.children;
         container.hidden = !reply;
         requestsPart.hidden = requests.length === 0;
         renderList(requestsPart, requests.map(request => ({ ...request, key: request.id })), createRequest, () => undefined);
         updatePart(messagePart, requests.length === 0 && message ? `${message}-${isOpen}` : '', () => [...messageForm(messagePart, card.key, message, isOpen), status()]);
-        updatePart(notePart, undeliveredMessage ? `undelivered-${message ?? ''}-${undeliveredMessage}` : queuedMessage ? `queued-${queuedMessage}` : '',
-            () => messageNote(notePart, card.key, reply));
+        updatePart(undeliveredPart, undeliveredMessage ? `${message ?? ''}-${undeliveredMessage}` : '',
+            () => messageNote(undeliveredPart, card.key, 'undelivered', undeliveredMessage, Boolean(message)));
+        updatePart(queuedPart, queuedMessage ?? '', () => messageNote(queuedPart, card.key, 'queued', queuedMessage, false));
         noteMoves();
     }
 

@@ -13,7 +13,8 @@ type Fields = Record<string, any>;
 export interface Question {
     question: string;
     header?: string;
-    options: Array<{ label: string; description?: string }>;
+    /** `preview` is Markdown, or HTML when the app that runs Claude Code asked for that. */
+    options: Array<{ label: string; description?: string; preview?: string }>;
     multiSelect?: boolean;
 }
 
@@ -44,7 +45,7 @@ export interface Answer {
     message?: string;
 }
 
-interface OpenRequest { sessionId: string; receivedAt: number; wasSeenWaiting: boolean; notWaitingSince?: number; call: string; wasSeenOpen: boolean; view: ReplyRequest; input: Fields; rules: Fields[]; resolve: (output?: object) => void }
+interface OpenRequest { sessionId: string; agentId?: string; receivedAt: number; wasSeenWaiting: boolean; notWaitingSince?: number; call: string; wasSeenOpen: boolean; view: ReplyRequest; input: Fields; rules: Fields[]; resolve: (output?: object) => void }
 interface MessageWaiter { wasSeenIdle: boolean; missingSince?: number; resolve: (message?: string) => void }
 
 /**
@@ -54,6 +55,8 @@ interface MessageWaiter { wasSeenIdle: boolean; missingSince?: number; resolve: 
 export const PROMPT_VISIBLE_MS = 900;
 /** Between two prompts the status is briefly something else. */
 const SETTLED_MS = 5_000;
+/** For a session whose status is missing or does not fit an open request. */
+const UNCLEAR_MS = 10_000;
 /** A finished turn asks for a message at once. After this long it was interrupted. */
 const NO_HOOK_MS = 6_000;
 const MISSING_SESSION_MS = 60_000;
@@ -87,6 +90,7 @@ export class ClaudeReplies {
             };
             this.requests.set(id, {
                 sessionId: String(payload.session_id), receivedAt: now, wasSeenWaiting: false, input, rules, resolve: settle,
+                agentId: /^[\w-]+$/.test(String(payload.agent_id ?? '')) ? String(payload.agent_id) : undefined,
                 call: callFingerprint(toolName, payload.tool_input), wasSeenOpen: false,
                 view: {
                     id, toolName,
@@ -100,6 +104,11 @@ export class ClaudeReplies {
             });
             onClose(() => settle());
         });
+    }
+
+    /** Subagents of a session that wait for an answer. */
+    waitingAgents(sessionId: string): string[] {
+        return [...new Set([...this.requests.values()].filter(request => request.sessionId === sessionId).flatMap(request => request.agentId ?? []))];
     }
 
     /** Returns false when the request is gone, for example because it was answered in the session. */
@@ -146,14 +155,23 @@ export class ClaudeReplies {
     }
 
     send(sessionId: string, text: string): void {
-        this.undelivered.delete(sessionId);
-        this.messages.set(sessionId, [this.messages.get(sessionId), text.trim()].filter(Boolean).join('\n\n'));
+        this.messages.set(sessionId, joinTexts(this.messages.get(sessionId), text.trim()));
+        this.idleSince.delete(sessionId);
         this.deliver(sessionId);
     }
 
-    discardMessage(sessionId: string): void {
-        this.messages.delete(sessionId);
+    /** Sends the message again that an interrupted turn never asked for. Returns false when there is none. */
+    resend(sessionId: string): boolean {
+        const text = this.undelivered.get(sessionId);
+        if (!text) { return false; }
         this.undelivered.delete(sessionId);
+        this.send(sessionId, text);
+        return true;
+    }
+
+    /** Returns false when there was nothing left to take back, usually because the session already has it. */
+    discardMessage(sessionId: string, which: 'queued' | 'undelivered'): boolean {
+        return (which === 'queued' ? this.messages : this.undelivered).delete(sessionId);
     }
 
     private deliver(sessionId: string): void {
@@ -190,13 +208,14 @@ export class ClaudeReplies {
             return now - map.get(sessionId)!;
         };
         if (since(this.missingSince, !session) > MISSING_SESSION_MS) {
-            this.discardMessage(sessionId);
+            this.messages.delete(sessionId);
+            this.undelivered.delete(sessionId);
             this.missingSince.delete(sessionId);
         }
         const message = this.messages.get(sessionId);
         if (since(this.idleSince, Boolean(message) && session?.liveStatus === 'idle') > NO_HOOK_MS) {
             this.messages.delete(sessionId);
-            this.undelivered.set(sessionId, message!);
+            this.undelivered.set(sessionId, joinTexts(this.undelivered.get(sessionId), message!));
             this.idleSince.delete(sessionId);
         }
     }
@@ -213,6 +232,8 @@ export class ClaudeReplies {
     }
 }
 
+const joinTexts = (...texts: Array<string | undefined>): string => texts.filter(Boolean).join('\n\n');
+
 /** Waiting for an answer, not in a menu the person opened. */
 function isPrompting(session: SessionSnapshot | undefined): boolean {
     return session?.liveStatus === 'waiting' && session.state !== 'maybe-waiting';
@@ -220,9 +241,11 @@ function isPrompting(session: SessionSnapshot | undefined): boolean {
 
 /** Notes what the session shows now, and says whether the request was answered there. */
 function isSettled(request: OpenRequest, session: SessionSnapshot | undefined, now: number): boolean {
-    if (session?.openCalls?.includes(request.call)) {
+    // A subagent's calls are only in its own transcript. The same call in the main one is another request.
+    const openCalls = request.agentId ? session?.agentCalls?.[request.agentId] : session?.openCalls;
+    if (openCalls?.includes(request.call)) {
         request.wasSeenOpen = true;
-    } else if (request.wasSeenOpen && session) {
+    } else if (request.wasSeenOpen && openCalls) {
         return true;
     }
     if (isPrompting(session)) {
@@ -230,7 +253,12 @@ function isSettled(request: OpenRequest, session: SessionSnapshot | undefined, n
         request.notWaitingSince = undefined;
         return false;
     }
-    if (!request.wasSeenWaiting) { return now - request.receivedAt >= PROMPT_VISIBLE_MS; }
+    if (session?.liveStatus === 'waiting') {
+        // An open menu hides whether the request is still there.
+        request.notWaitingSince = undefined;
+        return false;
+    }
+    if (session?.liveStatus === 'busy' && !request.wasSeenWaiting) { return now - request.receivedAt >= PROMPT_VISIBLE_MS; }
     request.notWaitingSince ??= now;
-    return now - request.notWaitingSince >= SETTLED_MS;
+    return now - request.notWaitingSince >= (session && request.wasSeenWaiting ? SETTLED_MS : UNCLEAR_MS);
 }

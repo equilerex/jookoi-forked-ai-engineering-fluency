@@ -85,7 +85,8 @@ export class AttentionService {
         this.origin = options.origin ?? 'http://localhost:3333';
         this.store = new FeedStore(this.storage);
         this.notifier = new Notifier(() => this.config.preview);
-        const adapters = options.adapters ?? [new CopilotAttentionAdapter(), new AntigravityAttentionAdapter(), new ClaudeAttentionAdapter()];
+        const adapters = options.adapters ?? [new CopilotAttentionAdapter(), new AntigravityAttentionAdapter(),
+            new ClaudeAttentionAdapter(undefined, sessionId => this.replies.waitingAgents(sessionId))];
         this.slots = adapters
             .filter(adapter => this.config.tools[adapter.tool]?.source !== 'off')
             .map(adapter => ({
@@ -165,7 +166,7 @@ export class AttentionService {
 
     state(now = Date.now()): FeedState {
         return {
-            cards: this.store.cards(now).map(({ openCalls, ...card }) =>
+            cards: this.store.cards(now).map(({ openCalls, agentCalls, ...card }) =>
                 card.tool === 'claude' ? { ...card, reply: this.replies.optionsFor(card, this.canReplyToClaude) } : card),
             canFocusWindows,
             canReplyToClaude: this.canReplyToClaude,
@@ -276,10 +277,20 @@ export class AttentionService {
         return true;
     }
 
-    discardMessage(key: string): void {
-        const card = this.store.cards(Date.now()).find(candidate => candidate.key === key);
-        if (card) { this.replies.discardMessage(card.sessionId); }
+    /** Returns false when the session cannot take a message right now, or there is none to send again. */
+    resendMessage(key: string): boolean {
+        const card = this.state().cards.find(candidate => candidate.key === key);
+        const wasSent = Boolean(card?.reply?.message) && this.replies.resend(card!.sessionId);
         this.publishState(Date.now());
+        return wasSent;
+    }
+
+    /** Returns false when the message was no longer there. */
+    discardMessage(key: string, which: 'queued' | 'undelivered'): boolean {
+        const card = this.store.cards(Date.now()).find(candidate => candidate.key === key);
+        const wasFound = Boolean(card) && this.replies.discardMessage(card!.sessionId, which);
+        this.publishState(Date.now());
+        return wasFound;
     }
 
     async focus(key: string): Promise<boolean> {

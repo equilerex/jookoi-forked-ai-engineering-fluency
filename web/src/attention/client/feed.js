@@ -26,6 +26,7 @@
             element('div', { className: 'row' }, [element('span', { className: 'chip' }), element('h3'), element('span', { className: 'muted time' })]),
             element('p', { className: 'muted place' }),
             element('p', { className: 'summary' }),
+            element('div', { className: 'last-message', tabIndex: 0 }),
             element('p', { className: 'muted latest' }),
             element('div', { className: 'reply', hidden: true }),
             element('div', { className: 'row' }, ['follow', 'focus', 'folder', 'resume', 'snoozed', 'done'].map(actionButton)),
@@ -42,7 +43,10 @@
         setText(find('.place'), [card.toolName, repoName(card.folder), card.folder].filter(Boolean).join(' · '));
         setText(find('.summary'), card.summary);
         // The answer form below shows the same in full.
-        find('.summary').hidden = !card.summary || Boolean(card.reply?.requests.length);
+        const hasRequest = Boolean(card.reply?.requests.length);
+        find('.summary').hidden = !card.summary || Boolean(card.message) || hasRequest;
+        find('.last-message').hidden = !card.message || hasRequest;
+        window.attentionMarkdown.show(find('.last-message'), card.message ?? '');
         window.attentionReply.update(find('.reply'), card, { isOpen: needsPerson(card) });
         const latest = stepText(card.latestStep);
         setText(find('.latest'), `Latest: ${latest}`);

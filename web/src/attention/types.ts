@@ -13,6 +13,8 @@ export interface SessionSnapshot {
     state: SessionState;
     /** The question, pending command or last message. */
     summary: string;
+    /** The whole last message as the agent wrote it, usually Markdown. Set when the turn has ended. */
+    message?: string;
     /** When this state began. Must stay the same across reads until the state changes. */
     waitingSince: number;
     /** Transcript the existing session viewer can open. */
@@ -24,6 +26,8 @@ export interface SessionSnapshot {
     liveStatus?: 'busy' | 'waiting' | 'idle';
     /** Fingerprints of tool calls without a result yet, see `callFingerprint`. */
     openCalls?: string[];
+    /** The same for each subagent that waits for an answer, by its id. */
+    agentCalls?: Record<string, string[]>;
     /** What the session did last, for the overview. */
     latestStep?: { kind: StepKind; text: string; at: number };
     /** Grows whenever the transcript does, so an open live view knows to fetch more. */

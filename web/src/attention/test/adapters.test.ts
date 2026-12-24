@@ -8,7 +8,7 @@ import { ClaudeAttentionAdapter } from '../claudeAdapter';
 import { CopilotAttentionAdapter } from '../copilotAdapter';
 import { LiveTimelines } from '../liveTimelines';
 import { createAntigravityReader, TimelineBuilder } from '../timeline';
-import { callFingerprint } from '../text';
+import { callFingerprint, lastMessage } from '../text';
 import { copilotLines, CopilotEvent, makeFolder, responseStep, waitingStep, writeAntigravity, writeClaudeSession, writeCopilotSession } from './fixtures';
 
 const ID_A = '11111111-1111-4111-8111-111111111111';
@@ -266,4 +266,25 @@ test('Claude: a session open in two terminals is one card, spoken for by the one
     const { sessions } = await new ClaudeAttentionAdapter(home).read();
     assert.deepEqual(sessions.map(({ liveStatus, pid, openCalls }) => ({ liveStatus, pid, openCalls })),
         [{ liveStatus: 'waiting', pid: process.pid, openCalls: [callFingerprint('Bash', input)] }]);
+});
+
+test('Claude: reads the open calls of a subagent that waits, from its own transcript', async () => {
+    const home = makeFolder();
+    const input = { command: 'npm test' };
+    const file = writeClaudeSession(home, ID_A, { status: 'waiting', waitingFor: 'permission prompt' }, []);
+    const folder = path.join(file.replace(/\.jsonl$/, ''), 'subagents');
+    fs.mkdirSync(folder, { recursive: true });
+    const agentFile = path.join(folder, 'agent-a1.jsonl');
+    fs.writeFileSync(agentFile, `${JSON.stringify({ type: 'assistant', isSidechain: true, message: { content: [{ type: 'tool_use', id: 't', name: 'Bash', input }] } })}\n`);
+    const adapter = new ClaudeAttentionAdapter(home, () => ['a1', 'gone']);
+    const read = async () => (await adapter.read()).sessions[0].agentCalls;
+    assert.deepEqual(await read(), { a1: [callFingerprint('Bash', input)] });
+    fs.appendFileSync(agentFile, `${JSON.stringify({ type: 'user', isSidechain: true, message: { content: [{ type: 'tool_result', tool_use_id: 't' }] } })}\n`);
+    assert.deepEqual(await read(), { a1: [] });
+});
+
+test('A finished turn keeps the whole message, and the one-line summary has no Markdown marks', () => {
+    const text = '## Done\n\n**Two** *small* files changed in `src/a_b.ts`, see [the notes](https://example.com).\n\n```ts\nconst a = 2 * 3;\n```\nShall I push?';
+    assert.deepEqual(lastMessage(text), { state: 'question', message: text, summary: 'Done Two small files changed in src/a_b.ts, see the notes. const a = 2 * 3; Shall I push?' });
+    assert.match(lastMessage('x'.repeat(30_000)).message, /… cut$/);
 });
