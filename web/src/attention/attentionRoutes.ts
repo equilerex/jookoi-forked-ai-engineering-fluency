@@ -4,11 +4,14 @@ import * as path from 'path';
 import { LocalPathError } from '../localPathOpener';
 import { assertLocalHost, assertLocalJsonPost, assertLoopback, readRequestBody } from '../localRequest';
 import { VSCODE_DARK_VARS, VSCODE_LIGHT_VARS } from '../themeVars';
+import { MESSAGE_PATH, PERMISSION_PATH } from './claudeHookSettings';
 import { AttentionService, FeedEvent, FeedState } from './attentionService';
 import { LiveTimelines } from './liveTimelines';
 import { isPushEndpoint } from './webPush';
 
-const MAX_BODY_BYTES = 8 * 1024;
+const MAX_BODY_BYTES = 32 * 1024;
+/** A hook call carries the whole tool input, for example a file that is about to be written. */
+const MAX_HOOK_BODY_BYTES = 10 * 1024 * 1024;
 const KEEP_ALIVE_MS = 25_000;
 const CLIENT_FILES: Record<string, string> = {
     '/sw.js': 'sw.js',
@@ -18,6 +21,7 @@ const CLIENT_FILES: Record<string, string> = {
     '/attention/feed.js': 'feed.js',
     '/attention/live.js': 'live.js',
     '/attention/shared.js': 'shared.js',
+    '/attention/reply.js': 'reply.js',
     '/attention/pages.css': 'pages.css',
 };
 
@@ -52,8 +56,9 @@ function streamEvents(req: http.IncomingMessage, res: http.ServerResponse, servi
 }
 
 type Body = Record<string, unknown>;
+type Action = (service: AttentionService, body: Body) => unknown;
 
-const POST_ACTIONS: Record<string, (service: AttentionService, body: Body) => unknown> = {
+const POST_ACTIONS: Record<string, Action | undefined> = {
     '/api/attention/mark': (service, { key, mark }) => {
         if (typeof key !== 'string' || (mark !== 'done' && mark !== 'snoozed' && mark !== 'none')) {
             throw new LocalPathError(400, 'key and mark ("done", "snoozed" or "none") are required');
@@ -74,6 +79,58 @@ const POST_ACTIONS: Record<string, (service: AttentionService, body: Body) => un
     '/api/attention/test': async (service, { via }) => {
         await service.test(via === 'push' ? 'push' : 'page');
         return service.state().delivery;
+    },
+};
+
+/** Actions that steer an agent. They also need the browser's own mark of a click on this page. */
+const STEERING_ACTIONS: Record<string, Action | undefined> = {
+    '/api/attention/claude-replies': (service, { on }) => {
+        try {
+            service.setClaudeReplies(on === true);
+        } catch (error) {
+            throw new LocalPathError(409, `The Claude Code settings could not be changed: ${(error as Error).message}`);
+        }
+        return { ok: true };
+    },
+    '/api/attention/answer': (service, { id, choice, answers, message }) => {
+        if (choice !== 'answer' && choice !== 'allow' && choice !== 'always' && choice !== 'deny') { throw new LocalPathError(400, 'Unknown choice'); }
+        let wasOpen: boolean;
+        try {
+            wasOpen = service.answer(String(id), { choice, answers: answers as Record<string, string> | undefined, message: typeof message === 'string' ? message : undefined });
+        } catch (error) {
+            throw error instanceof TypeError ? new LocalPathError(400, error.message) : error;
+        }
+        if (!wasOpen) { throw new LocalPathError(409, 'This was already answered in the session'); }
+        return { ok: true };
+    },
+    '/api/attention/message': (service, { key, text }) => {
+        if (typeof text !== 'string' || !text.trim()) { throw new LocalPathError(400, 'The message is empty'); }
+        if (!service.sendMessage(String(key), text)) { throw new LocalPathError(409, 'This session cannot take a message right now'); }
+        return { ok: true };
+    },
+    '/api/attention/focus': async (service, { key }) => {
+        let wasFound: boolean;
+        try {
+            wasFound = await service.focus(String(key));
+        } catch (error) {
+            throw new LocalPathError(409, (error as Error).message);
+        }
+        if (!wasFound) { throw new LocalPathError(404, 'The window of this session is not known'); }
+        return { ok: true };
+    },
+};
+
+type HookHandler = (service: AttentionService, body: Body, res: http.ServerResponse) => Promise<void>;
+
+/** Calls from Claude Code. Each stays open until there is an answer, and an empty one means "carry on without me". */
+const HOOKS: Record<string, HookHandler | undefined> = {
+    [PERMISSION_PATH]: async (service, body, res) => {
+        const output = await service.askFromClaude(body, cancel => res.on('close', cancel));
+        if (output) { sendJson(res, 200, output); } else { res.writeHead(204).end(); }
+    },
+    [MESSAGE_PATH]: async (service, body, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).flushHeaders();
+        res.end(await service.replies.waitForMessage(String(body.session_id), cancel => res.on('close', cancel)));
     },
 };
 
@@ -121,16 +178,20 @@ export function createAttentionRoutes(service: AttentionService, timelines = new
             assertLoopback(req);
             assertLocalHost(req);
             if (req.method === 'GET') { return await handleGet(req, res, url); }
-            const action = req.method === 'POST' ? POST_ACTIONS[url.pathname] : undefined;
-            if (!action) { throw new LocalPathError(405, 'Not supported'); }
+            const steer = STEERING_ACTIONS[url.pathname];
+            const hook = HOOKS[url.pathname];
+            const action = steer ?? POST_ACTIONS[url.pathname];
+            if (req.method !== 'POST' || !(hook || action)) { throw new LocalPathError(405, 'Not supported'); }
             assertLocalJsonPost(req);
+            if (steer && req.headers['sec-fetch-site'] !== 'same-origin') { throw new LocalPathError(403, 'Only the feed page can do this'); }
             let body: unknown;
             try {
-                body = JSON.parse(await readRequestBody(req, MAX_BODY_BYTES) || '{}');
+                body = JSON.parse(await readRequestBody(req, hook ? MAX_HOOK_BODY_BYTES : MAX_BODY_BYTES) || '{}');
             } catch (error) {
                 throw error instanceof LocalPathError ? error : new LocalPathError(400, 'Request body must be JSON');
             }
-            sendJson(res, 200, await action(service, (body ?? {}) as Body));
+            if (hook) { await hook(service, (body ?? {}) as Body, res); }
+            if (action) { sendJson(res, 200, await action(service, (body ?? {}) as Body)); }
         } catch (error) {
             const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
             const status = error instanceof LocalPathError ? error.statusCode : missing ? 404 : 500;

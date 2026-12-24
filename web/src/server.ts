@@ -530,7 +530,7 @@ if (require.main === module) {
     }, 180_000);
     refreshTimer.unref();
 
-    const attention = new AttentionService();
+    const attention = new AttentionService({ origin: `http://localhost:${port}` });
     const server = createServer(attention);
     server.listen(port, host, () => {
         attention.start();

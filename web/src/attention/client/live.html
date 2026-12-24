@@ -13,6 +13,7 @@
         <span id="state" class="chip" hidden></span>
         <h1 id="title">Live session</h1>
         <button id="details" type="button">Full details</button>
+        <button id="focus" type="button" hidden>Bring to front</button>
         <button id="folder" type="button" hidden>Open folder</button>
     </div>
     <div class="row">
@@ -26,9 +27,13 @@
     <p id="notice" class="muted" hidden></p>
     <button id="earlier" type="button" hidden>Show earlier steps</button>
     <ol id="steps" class="steps"></ol>
-    <button id="follow" type="button" class="primary follow" hidden>Jump to latest</button>
 </main>
+<footer class="live-footer">
+    <button id="follow" type="button" class="primary follow" hidden>Jump to latest</button>
+    <div id="reply" class="reply" hidden></div>
+</footer>
 <script src="/attention/shared.js"></script>
+<script src="/attention/reply.js"></script>
 <script src="/attention/live.js"></script>
 </body>
 </html>

@@ -162,6 +162,8 @@ export class ClaudeAttentionAdapter implements AttentionAdapter {
             ...stateOf(session, transcript),
             sessionFile: transcript?.file,
             resumeCommand: `claude --resume ${id}`,
+            pid: Number(session.pid) || undefined,
+            liveStatus: session.status,
             latestStep: transcript?.timeline.latest(),
             progress: transcript?.tail.bytesRead,
         };

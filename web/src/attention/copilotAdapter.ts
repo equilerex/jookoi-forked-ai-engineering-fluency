@@ -183,12 +183,13 @@ class CopilotSession {
     }
 }
 
-/** Copilot keeps `inuse.<pid>.lock` in the folder while a session is open. Undefined when there is none to go by. */
-async function isSessionOpen(folder: string): Promise<boolean | undefined> {
+/** Copilot keeps `inuse.<pid>.lock` in the folder while a session is open. Without one there is nothing to go by. */
+async function findProcess(folder: string): Promise<{ hasEnded: boolean; pid?: number }> {
     const pids = (await fs.promises.readdir(folder))
-        .map(name => /^inuse\.(\d+)\.lock$/.exec(name)?.[1])
-        .filter((pid): pid is string => pid !== undefined);
-    return pids.length === 0 ? undefined : pids.some(pid => isProcessAlive(Number(pid)));
+        .map(name => Number(/^inuse\.(\d+)\.lock$/.exec(name)?.[1]))
+        .filter(pid => pid > 0);
+    const pid = pids.find(isProcessAlive);
+    return { hasEnded: pids.length > 0 && pid === undefined, pid };
 }
 
 async function readWorkspaceFile(folder: string): Promise<{ cwd: string; name: string }> {
@@ -246,7 +247,8 @@ export class CopilotAttentionAdapter implements AttentionAdapter {
             }
             this.sessions.set(sessionId, session);
             const current = session.snapshot(now);
-            if (!current || await isSessionOpen(folder) === false) { return {}; }
+            const { hasEnded, pid } = await findProcess(folder);
+            if (!current || hasEnded) { return {}; }
             const workspace = await readWorkspaceFile(folder);
             return {
                 snapshot: {
@@ -258,6 +260,7 @@ export class CopilotAttentionAdapter implements AttentionAdapter {
                     title: shorten(workspace.name, 80) || current.title,
                     sessionFile: file,
                     resumeCommand: `copilot --resume ${sessionId}`,
+                    pid,
                     latestStep: session.timeline.latest(),
                     progress: session.tail.bytesRead,
                 },

@@ -1,6 +1,6 @@
 # Attention feed
 
-Shows which agent sessions need a person, notifies through Chrome, and follows a session live with its reasoning. Read only: nothing here writes to a tool's folder.
+Shows which agent sessions need a person, notifies through Chrome, follows a session live with its reasoning, and answers Claude Code from the page. Reading never writes to a tool's folder. The one exception is a click on **Turn on answers**, which adds two hooks to the Claude Code settings.
 
 ## Flow
 
@@ -8,6 +8,7 @@ Shows which agent sessions need a person, notifies through Chrome, and follows a
 session files --> <tool>Adapter --> attentionService --> feedStore --> notifier --+--> open page ---+--> sw.js --> notification
                                        (every 2 s)                                +--> empty push --+
 session file  --> liveTimelines --> /api/attention/steps --> live view
+Claude Code   --> hook call, stays open --> claudeReplies <-- click or message on the page
 ```
 
 | File | Job |
@@ -18,6 +19,10 @@ session file  --> liveTimelines --> /api/attention/steps --> live view
 | `feedStore.ts`, `localState.ts` | Order, snooze and done marks, files in `~/.jookoi-attention/` |
 | `notifier.ts` | What deserves an alert, grouping, handing each alert out once |
 | `webPush.ts` | Signed, empty pushes |
+| `claudeReplies.ts` | Open questions and approvals, messages to a session |
+| `claudeHookSettings.ts` | Adds and removes the two hooks in `~/.claude/settings.json` |
+| `hooks/claude-message-hook.js` | Started by Claude Code after each turn, waits for a message |
+| `windowFocus.ts` | Brings a session's window to the front, Windows only |
 | `attentionRoutes.ts` | HTTP routes and their guards |
 | `client/` | Browser files, copied as they are to `dist/attention/` |
 
@@ -31,6 +36,20 @@ To add a tool, write an adapter that implements `AttentionAdapter` (`types.ts`) 
 | `review` | Turn ended | Grouped, at most one per 5 minutes |
 | `maybe-waiting` | A Copilot tool call runs for over 60 s | None |
 | `running`, `idle` | Working, or nothing to report | None |
+
+## Answers and messages
+
+Only Claude Code so far. Both use its [documented hooks](https://code.claude.com/docs/en/hooks).
+
+| Hook | Use |
+|---|---|
+| `PermissionRequest` (HTTP) | Questions, plans and permission prompts. In an app such as Claude Desktop the prompt stays usable there, and the first answer counts |
+| `Stop` (command, `asyncRewake`) | One waiting process per finished session. A message ends it with exit code 2, which starts a new turn |
+
+- **Claude Code does not say when a prompt was answered in the session.** `claudeReplies.ts` sees it from the status file and lets go of the call.
+- **A message arrives as hook output, not as typed text.** `MESSAGE_INTRO` says who wrote it, because Claude ignores instructions that seem to come from a tool.
+- **Without the server nothing changes.** The hooks fail quietly and Claude Code asks in the session as usual.
+- **Answers need a click on the page** (`Sec-Fetch-Site`). That stops other sites, but not a program running as the same user, which could edit the settings anyway.
 
 ## Config
 

@@ -27,7 +27,8 @@
             element('p', { className: 'muted place' }),
             element('p', { className: 'summary' }),
             element('p', { className: 'muted latest' }),
-            element('div', { className: 'row' }, ['follow', 'folder', 'resume', 'snoozed', 'done'].map(actionButton)),
+            element('div', { className: 'reply', hidden: true }),
+            element('div', { className: 'row' }, ['follow', 'focus', 'folder', 'resume', 'snoozed', 'done'].map(actionButton)),
         ]);
     }
 
@@ -40,7 +41,9 @@
         setText(find('.time'), ago(card.waitingSince));
         setText(find('.place'), [card.toolName, repoName(card.folder), card.folder].filter(Boolean).join(' · '));
         setText(find('.summary'), card.summary);
-        find('.summary').hidden = !card.summary;
+        // The answer form below shows the same in full.
+        find('.summary').hidden = !card.summary || Boolean(card.reply?.request);
+        window.attentionReply.update(find('.reply'), card, { isOpen: needsPerson(card) });
         const latest = stepText(card.latestStep);
         setText(find('.latest'), `Latest: ${latest}`);
         find('.latest').hidden = !latest || needsPerson(card);
@@ -52,6 +55,7 @@
             button.onclick = () => run(button, action);
         };
         setAction('follow', 'Follow live', Boolean(card.sessionFile), () => window.parent.postMessage({ type: 'fluency-nav', url: liveUrl(card) }, location.origin));
+        setAction('focus', 'Bring to front', Boolean(card.pid) && state.canFocusWindows, () => post('/api/attention/focus', { key: card.key }));
         setAction('folder', 'Open folder', Boolean(card.folder), () => post('/api/open-path', { path: card.folder, mode: 'folder' }));
         setAction('resume', 'Copy resume command', Boolean(card.resumeCommand), () => navigator.clipboard.writeText(card.resumeCommand));
         setAction('snoozed', 'Snooze 15 min', needsPerson(card), () => post('/api/attention/mark', { key: card.key, mark: 'snoozed' }));
@@ -89,6 +93,9 @@
     function render() {
         renderSetup();
         if (!state) { return; }
+        const hasClaude = state.tools.some(tool => tool.tool === 'claude' && tool.health !== 'not-installed');
+        byId('reply-setup').hidden = !hasClaude || state.canReplyToClaude;
+        byId('reply-settings').hidden = !state.canReplyToClaude;
         const waiting = state.cards.filter(needsPerson);
         const others = state.cards.filter(card => !needsPerson(card));
         const blocked = waiting.filter(card => card.state !== 'review').length;
@@ -119,6 +126,9 @@
         await notifications.enable();
         render();
     }));
+    for (const [id, on] of [['enable-replies', true], ['disable-replies', false]]) {
+        byId(id).addEventListener('click', event => run(event.currentTarget, () => post('/api/attention/claude-replies', { on })));
+    }
     byId('test-page').addEventListener('click', event => run(event.currentTarget, async () => {
         await post('/api/attention/test', { via: 'page' });
         setText(byId('test-result'), 'Sent. If nothing appears, check the browser and Windows notification settings.');

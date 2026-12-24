@@ -18,6 +18,10 @@ export interface SessionSnapshot {
     /** Transcript the existing session viewer can open. */
     sessionFile?: string;
     resumeCommand?: string;
+    /** Process of an open session, to find its window. */
+    pid?: number;
+    /** The status the tool itself reports, for tools that can be answered from here. */
+    liveStatus?: 'busy' | 'waiting' | 'idle';
     /** What the session did last, for the overview. */
     latestStep?: { kind: StepKind; text: string; at: number };
     /** Grows whenever the transcript does, so an open live view knows to fetch more. */

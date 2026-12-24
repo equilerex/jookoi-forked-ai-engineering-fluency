@@ -21,6 +21,13 @@
         </div>
     </section>
 
+    <section id="reply-setup" class="panel" hidden>
+        <p>Answer Claude Code questions and approvals here, and send messages to sessions. This adds two hooks to your Claude Code settings file and keeps a copy of the old one.</p>
+        <div class="row">
+            <button id="enable-replies" type="button" class="primary">Turn on answers</button>
+        </div>
+    </section>
+
     <section aria-labelledby="needs-you-heading">
         <h2 id="needs-you-heading">Needs you</h2>
         <p id="needs-you-empty" class="muted">Nothing is waiting for you.</p>
@@ -41,8 +48,14 @@
         </div>
         <p id="test-result" role="status"></p>
     </details>
+    <details id="reply-settings" class="panel" hidden>
+        <summary>Answers to Claude Code</summary>
+        <p class="muted">On. Turning it off removes the two hooks from your Claude Code settings.</p>
+        <button id="disable-replies" type="button">Turn off answers</button>
+    </details>
 </main>
 <script src="/attention/shared.js"></script>
+<script src="/attention/reply.js"></script>
 <script src="/attention/feed.js"></script>
 </body>
 </html>

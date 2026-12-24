@@ -1,11 +1,14 @@
 import { AntigravityAttentionAdapter } from './antigravityAdapter';
 import { ClaudeAttentionAdapter } from './claudeAdapter';
+import { ClaudeHookSettings } from './claudeHookSettings';
+import { Answer, ClaudeReplies, ReplyOptions } from './claudeReplies';
 import { CopilotAttentionAdapter } from './copilotAdapter';
 import { FeedCard, FeedStore, Mark } from './feedStore';
 import { LocalState } from './localState';
 import { Alert, DeliveryPath, Notifier } from './notifier';
 import { AdapterResult, AttentionAdapter, AttentionConfig, SessionSnapshot, ToolStatus } from './types';
 import { WebPush } from './webPush';
+import { canFocusWindows, focusWindowOf } from './windowFocus';
 
 const POLL_INTERVAL_MS = 2_000;
 /** Time an open page gets to show an alert before a push is sent. */
@@ -18,7 +21,10 @@ const MAX_RELEASES = 5;
 const TOLERATED_FAILURES = 4;
 
 export interface FeedState {
-    cards: FeedCard[];
+    cards: Array<FeedCard & { reply?: ReplyOptions }>;
+    canFocusWindows: boolean;
+    /** Whether Claude Code is set up to be answered from here. */
+    canReplyToClaude: boolean;
     tools: ToolStatus[];
     activeTags: string[];
     delivery: {
@@ -41,6 +47,9 @@ export interface AttentionOptions {
     storage?: LocalState;
     adapters?: AttentionAdapter[];
     push?: WebPush;
+    hookSettings?: ClaudeHookSettings;
+    /** Address of this server, which the hooks call. */
+    origin?: string;
 }
 
 /** Runs the adapters while the server runs, and tells pages and browsers what changed. */
@@ -50,6 +59,10 @@ export class AttentionService {
     private readonly slots: AdapterSlot[];
     private readonly store: FeedStore;
     private readonly notifier: Notifier;
+    readonly replies = new ClaudeReplies();
+    private readonly hookSettings: ClaudeHookSettings;
+    private readonly origin: string;
+    private canReplyToClaude = false;
     private createdPush?: WebPush;
     private listeners = new Set<Listener>();
     private timer?: NodeJS.Timeout;
@@ -67,6 +80,8 @@ export class AttentionService {
         this.storage = options.storage ?? new LocalState();
         this.config = this.storage.config();
         this.createdPush = options.push;
+        this.hookSettings = options.hookSettings ?? new ClaudeHookSettings();
+        this.origin = options.origin ?? 'http://localhost:3333';
         this.store = new FeedStore(this.storage);
         this.notifier = new Notifier(() => this.config.preview);
         const adapters = options.adapters ?? [new CopilotAttentionAdapter(), new AntigravityAttentionAdapter(), new ClaudeAttentionAdapter()];
@@ -102,6 +117,8 @@ export class AttentionService {
         this.trackGap(now);
         const sessions = (await Promise.all(this.slots.map(slot => this.readSlot(slot, now)))).flat();
         this.store.update(sessions);
+        this.replies.update(sessions.filter(session => session.tool === 'claude'), now);
+        this.canReplyToClaude = this.hookSettings.isConnected(this.origin);
         this.updateAlerts(now);
         this.publishState(now);
         // Not awaited: an unreachable push service must not hold up the next check.
@@ -141,7 +158,9 @@ export class AttentionService {
 
     state(now = Date.now()): FeedState {
         return {
-            cards: this.store.cards(now),
+            cards: this.store.cards(now).map(card => card.tool === 'claude' ? { ...card, reply: this.replies.optionsFor(card, this.canReplyToClaude) } : card),
+            canFocusWindows,
+            canReplyToClaude: this.canReplyToClaude,
             tools: this.slots.map(slot => slot.status),
             activeTags: this.notifier.activeTags(),
             delivery: {
@@ -215,6 +234,41 @@ export class AttentionService {
             this.publishState(now);
         }
         return wasFound;
+    }
+
+    /** Adds or removes the hooks in the user's Claude Code settings. Only ever called by a click on the page. */
+    setClaudeReplies(isOn: boolean): void {
+        if (isOn) { this.hookSettings.connect(this.origin); } else { this.hookSettings.disconnect(); }
+        this.canReplyToClaude = this.hookSettings.isConnected(this.origin);
+        this.publishState(Date.now());
+    }
+
+    async askFromClaude(payload: Record<string, unknown>, onClose: (cancel: () => void) => void): Promise<object | undefined> {
+        const answer = this.replies.ask(payload, Date.now(), onClose);
+        this.publishState(Date.now());
+        return answer;
+    }
+
+    answer(id: string, answer: Answer): boolean {
+        const wasOpen = this.replies.answer(id, answer);
+        this.publishState(Date.now());
+        return wasOpen;
+    }
+
+    /** Returns false when the session cannot take a message right now. */
+    sendMessage(key: string, text: string): boolean {
+        const card = this.state().cards.find(candidate => candidate.key === key);
+        if (!card?.reply?.message) { return false; }
+        this.replies.send(card.sessionId, text);
+        this.publishState(Date.now());
+        return true;
+    }
+
+    async focus(key: string): Promise<boolean> {
+        const pid = this.store.cards(Date.now()).find(card => card.key === key)?.pid;
+        if (!pid || !canFocusWindows) { return false; }
+        await focusWindowOf(pid);
+        return true;
     }
 
     subscribe(endpoint: string): void {

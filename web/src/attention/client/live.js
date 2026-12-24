@@ -135,7 +135,11 @@
         post('/api/open-path', { path: session.folder, mode: 'folder' }).catch(error => showNotice(error.message));
     });
 
-    function renderHeader() {
+    byId('focus').addEventListener('click', () => {
+        post('/api/attention/focus', { key: session.key }).catch(error => showNotice(error.message));
+    });
+
+    function renderHeader(canFocusWindows) {
         const isBlocked = session && ['approval', 'question'].includes(session.state);
         byId('state').hidden = false;
         document.body.dataset.state = session?.state ?? 'idle';
@@ -143,14 +147,17 @@
         setText(byId('title'), session?.title || 'Untitled session');
         setText(byId('place'), session ? [session.toolName, repoName(session.folder)].filter(Boolean).join(' · ') : 'This session is no longer open.');
         byId('folder').hidden = !session?.folder;
-        byId('waiting').hidden = !isBlocked;
+        byId('focus').hidden = !session?.pid || !canFocusWindows;
+        byId('waiting').hidden = !isBlocked || Boolean(session.reply?.request);
+        window.attentionReply.update(byId('reply'), session, { isOpen: true });
+        if (isFollowing) { scrollToLatest(); }
         setText(byId('waiting'), isBlocked ? session.summary : '');
     }
 
     connect({
         state({ state }) {
             session = state.cards.find(card => card.sessionFile === file);
-            renderHeader();
+            renderHeader(state.canFocusWindows);
             if (session?.progress !== lastProgress) {
                 lastProgress = session?.progress;
                 void load();

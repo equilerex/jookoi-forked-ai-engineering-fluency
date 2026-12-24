@@ -1,3 +1,4 @@
+import { MESSAGE_INTRO } from './claudeReplies';
 import { shorten } from './text';
 import { StepKind } from './types';
 
@@ -198,10 +199,18 @@ export function createAntigravityReader(timeline: TimelineBuilder): (entry: Fiel
     };
 }
 
+function messageFromFeed(content: unknown): string {
+    if (typeof content !== 'string' || !content.startsWith('<task-notification>')) { return ''; }
+    const [, message = ''] = content.split(MESSAGE_INTRO);
+    return message.replace(/<\/system-reminder>\s*$/, '').trim();
+}
+
 /** What the person typed. Empty for tool results, hook output, commands and other generated entries. */
 export function claudeUserText(entry: Fields): string {
     // A message sent while Claude is working is stored as an attachment.
     const sentMidTurn = entry.type === 'attachment' && entry.attachment?.type === 'queued_command';
+    const fromFeed = messageFromFeed(sentMidTurn ? entry.attachment.prompt : entry.type === 'user' ? entry.message?.content : '');
+    if (fromFeed) { return fromFeed; }
     const { isMeta, isCompactSummary, origin } = sentMidTurn ? entry.attachment : entry;
     const content = sentMidTurn ? entry.attachment.prompt : entry.message?.content;
     if ((entry.type !== 'user' && !sentMidTurn) || isMeta || isCompactSummary || (origin?.kind && origin.kind !== 'human')) { return ''; }

@@ -18,6 +18,17 @@ export function endsWithQuestion(value: string): boolean {
     return /\?["'”’)\]*_`]*$/.test(value.trim());
 }
 
+/** A tool's whole input as readable text: a lone command as it is, otherwise one block per field. */
+export function describeInput(input: Record<string, unknown>): string {
+    const show = (value: unknown): string => typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? '';
+    if (typeof input.command === 'string') {
+        const { command, description, ...rest } = input;
+        const extra = Object.entries(rest).map(([name, value]) => `${name}: ${show(value)}`);
+        return [command, ...extra].join('\n');
+    }
+    return Object.entries(input).map(([name, value]) => `${name}: ${show(value)}`).join('\n');
+}
+
 /** Reads the question out of an "ask the user" tool call, whichever common field holds it. */
 export function questionFrom(input: unknown): string {
     if (!input || typeof input !== 'object') { return ''; }
